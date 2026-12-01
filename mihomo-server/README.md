@@ -89,9 +89,10 @@ from mxserver — no separate agent needed:
   dashboard (the all-in-one model the UI was built for). The token still
   gates every API call.
 - `GET /api/control/info` reports the features mxserver implements:
-  `profiles`, `kernel-control`, `logs-sse`, `geo-assets`,
-  `runtime-config`. Unimplemented features (TUN, system proxy, WebDAV
-  backup, the visual config editor) stay hidden in the UI.
+  `profiles`, `kernel-control`, `logs-sse`, `kernel-version`,
+  `geo-assets`, `runtime-config`. Unimplemented features (TUN, system
+  proxy, WebDAV backup, the visual config editor) stay hidden in the
+  UI.
 - Profiles in the UI's shapes: `GET/POST /api/control/profiles`,
   `GET/PUT/DELETE /api/control/profiles/{id}` (PUT takes a JSON update;
   a raw YAML body still works), `POST /api/control/profiles/import`
@@ -107,6 +108,16 @@ from mxserver — no separate agent needed:
   `?token=` because EventSource cannot send headers).
 - `POST /api/control/geo/update` refreshes the geodata files;
   `GET /api/control/config/runtime` returns the running config as YAML.
+- Kernel versions: `GET /api/control/kernel/versions` lists the
+  bundled kernel, managed downloads and recent stable release tags
+  (GitHub API, cached 30 min); `POST /api/control/kernel/switch`
+  (`{"version": "vX.Y.Z"}`) downloads that release if needed (GitHub
+  direct, public mirror prefixes as fallback; the binary is verified
+  to report the requested version before it is installed), swaps it
+  in and restarts the kernel. Managed kernels live in
+  `<data>/kernels/`; the choice is persisted in `<data>/kernel.txt`
+  and re-applied on startup. Switching back to the bundled version
+  needs no download.
 
 ## systemd
 

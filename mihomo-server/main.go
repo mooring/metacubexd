@@ -14,6 +14,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -30,6 +31,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -159,6 +161,14 @@ func (k *Kernel) details() (startedAt time.Time, lastExit *int, lastErr string) 
 	return k.startedAt, k.lastExit, k.lastErr
 }
 
+// SetBin points the supervisor at a different mihomo binary (kernel
+// version switch). Takes effect on the next Start.
+func (k *Kernel) SetBin(path string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.bin = path
+}
+
 func (k *Kernel) Start() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -267,6 +277,15 @@ type Server struct {
 	cfg           Config
 	kernel        *Kernel
 	kernelVersion string
+
+	// Kernel version management: the binary the server was started
+	// with (bundled) versus managed downloads under <data>/kernels.
+	bundledBin     string
+	bundledVersion string
+	switchMu       sync.Mutex
+	relMu          sync.Mutex
+	relCache       []string
+	relCachedAt    time.Time
 }
 
 // kernelState is the dashboard's KernelState shape (types/control.ts):
@@ -1225,12 +1244,264 @@ func (s *Server) restartOrStart() error {
 	return s.kernel.Start()
 }
 
+// --- kernel version management ----------------------------------------------
+
+// Only stable vX.Y.Z tags are offered/accepted: mihomo also publishes
+// prerelease tags that should never be a one-click switch target.
+var stableVersionRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
+
+func sortVersionsDesc(vs []string) {
+	parts := func(v string) [3]int {
+		m := stableVersionRe.FindStringSubmatch(v)
+		var p [3]int
+		for i := 0; i < 3 && m != nil; i++ {
+			p[i], _ = strconv.Atoi(m[i+1])
+		}
+		return p
+	}
+	sort.Slice(vs, func(i, j int) bool {
+		a, b := parts(vs[i]), parts(vs[j])
+		for k := 0; k < 3; k++ {
+			if a[k] != b[k] {
+				return a[k] > b[k]
+			}
+		}
+		return false
+	})
+}
+
+// detectKernelVersion runs `<bin> -v` and extracts the vX.Y.Z token.
+func detectKernelVersion(bin string) string {
+	out, err := exec.Command(bin, "-v").Output()
+	if err != nil {
+		return ""
+	}
+	for _, f := range strings.Fields(string(out)) {
+		if stableVersionRe.MatchString(f) {
+			return f
+		}
+	}
+	return ""
+}
+
+func (s *Server) kernelsDir() string {
+	return filepath.Join(s.cfg.DataDir, "kernels")
+}
+
+func (s *Server) managedKernelPath(version string) string {
+	return filepath.Join(s.kernelsDir(), "mihomo-"+version)
+}
+
+func (s *Server) kernelChoicePath() string {
+	return filepath.Join(s.cfg.DataDir, "kernel.txt")
+}
+
+// remoteVersions lists recent stable mihomo release tags from the
+// GitHub API (the tags endpoint — the releases payload is megabytes
+// of asset metadata), cached for 30 minutes. Any failure yields nil —
+// the version list then shows local kernels only.
+func (s *Server) remoteVersions() []string {
+	s.relMu.Lock()
+	defer s.relMu.Unlock()
+	if s.relCache != nil && time.Since(s.relCachedAt) < 30*time.Minute {
+		return s.relCache
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://api.github.com/repos/MetaCubeX/mihomo/tags?per_page=30", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "mxserver")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var tags []struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&tags); err != nil {
+		return nil
+	}
+	var out []string
+	for _, tag := range tags {
+		if stableVersionRe.MatchString(tag.Name) {
+			out = append(out, tag.Name)
+		}
+	}
+	s.relCache = out
+	s.relCachedAt = time.Now()
+	return out
+}
+
+func (s *Server) handleKernelVersions(w http.ResponseWriter, r *http.Request) {
+	set := map[string]bool{}
+	if s.bundledVersion != "" {
+		set[s.bundledVersion] = true
+	}
+	if entries, err := os.ReadDir(s.kernelsDir()); err == nil {
+		for _, e := range entries {
+			if v := strings.TrimPrefix(e.Name(), "mihomo-"); stableVersionRe.MatchString(v) {
+				set[v] = true
+			}
+		}
+	}
+	for _, v := range s.remoteVersions() {
+		set[v] = true
+	}
+	versions := make([]string, 0, len(set))
+	for v := range set {
+		versions = append(versions, v)
+	}
+	sortVersionsDesc(versions)
+	out := map[string]any{"versions": versions, "bundled": s.bundledVersion}
+	if s.kernelVersion != "" {
+		out["current"] = s.kernelVersion
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// downloadKernel fetches a mihomo release binary (direct from GitHub,
+// with public mirror prefixes as fallbacks — the same reachability
+// problem as the geodata), verifies it reports the requested version,
+// and installs it under the kernels dir.
+func (s *Server) downloadKernel(version string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return "", fmt.Errorf("kernel download is not supported on windows")
+	}
+	asset := fmt.Sprintf("mihomo-%s-%s-%s.gz", runtime.GOOS, runtime.GOARCH, version)
+	direct := "https://github.com/MetaCubeX/mihomo/releases/download/" + version + "/" + asset
+	urls := []string{
+		direct,
+		"https://ghproxy.net/" + direct,
+		"https://gh-proxy.com/" + direct,
+	}
+	if err := os.MkdirAll(s.kernelsDir(), 0o755); err != nil {
+		return "", err
+	}
+	tmp := s.managedKernelPath(version) + ".tmp"
+	var lastErr error
+	for _, u := range urls {
+		if err := s.fetchKernelAsset(u, tmp); err != nil {
+			lastErr = err
+			log.Printf("kernel download %s: %v", u, err)
+			continue
+		}
+		if got := detectKernelVersion(tmp); got != version {
+			lastErr = fmt.Errorf("downloaded binary reports version %q, want %s", got, version)
+			os.Remove(tmp)
+			continue
+		}
+		final := s.managedKernelPath(version)
+		if err := os.Rename(tmp, final); err != nil {
+			return "", err
+		}
+		return final, nil
+	}
+	os.Remove(tmp)
+	return "", fmt.Errorf("download %s: %w", version, lastErr)
+}
+
+func (s *Server) fetchKernelAsset(url, dst string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "mxserver")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %s", resp.Status)
+	}
+	gz, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(f, gz)
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+// applyKernelBin points validation, the info endpoint and the kernel
+// supervisor at a binary, and records its version.
+func (s *Server) applyKernelBin(path, version string) {
+	s.kernel.SetBin(path)
+	s.cfg.MihomoBin = path
+	s.kernelVersion = version
+}
+
+func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if !stableVersionRe.MatchString(req.Version) {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid or non-stable version %q", req.Version))
+		return
+	}
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+
+	target := ""
+	if req.Version == s.bundledVersion && s.bundledBin != "" && fileExists(s.bundledBin) {
+		target = s.bundledBin
+	}
+	if target == "" && fileExists(s.managedKernelPath(req.Version)) {
+		target = s.managedKernelPath(req.Version)
+	}
+	if target == "" {
+		p, err := s.downloadKernel(req.Version)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		target = p
+	}
+
+	running, _ := s.kernel.Status()
+	if running {
+		s.kernel.Stop() //nolint:errcheck
+		time.Sleep(500 * time.Millisecond)
+	}
+	s.applyKernelBin(target, req.Version)
+	os.WriteFile(s.kernelChoicePath(), []byte(req.Version+"\n"), 0o644) //nolint:errcheck
+	if running {
+		if err := s.kernel.Start(); err != nil {
+			writeErr(w, http.StatusInternalServerError, fmt.Errorf("switched to %s but the kernel failed to start: %w", req.Version, err))
+			return
+		}
+	}
+	log.Printf("kernel switched to %s (%s)", req.Version, target)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 // --- dashboard info / geo / runtime config ----------------------------------
 
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "geo-assets", "runtime-config"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -1381,6 +1652,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/control/kernel/restart", s.handleKernel("restart"))
 	mux.HandleFunc("POST /api/control/kernel/rollback", s.handleKernelRollback)
 	mux.HandleFunc("POST /api/control/kernel/recover", s.handleKernelRecover)
+	mux.HandleFunc("GET /api/control/kernel/versions", s.handleKernelVersions)
+	mux.HandleFunc("POST /api/control/kernel/switch", s.handleKernelSwitch)
 	mux.HandleFunc("GET /api/control/kernel/logs", s.handleKernelLogs)
 	mux.HandleFunc("POST /api/control/geo/update", s.handleGeoUpdate)
 	mux.HandleFunc("GET /api/control/config/runtime", s.handleRuntimeConfig)
@@ -1503,12 +1776,18 @@ func main() {
 		},
 	}
 	if cfg.MihomoBin != "" {
-		if out, err := exec.Command(cfg.MihomoBin, "-v").Output(); err == nil {
-			for _, f := range strings.Fields(string(out)) {
-				if strings.HasPrefix(f, "v") && strings.Count(f, ".") >= 2 {
-					srv.kernelVersion = f
-					break
-				}
+		srv.kernelVersion = detectKernelVersion(cfg.MihomoBin)
+	}
+	srv.bundledBin = cfg.MihomoBin
+	srv.bundledVersion = srv.kernelVersion
+	// Honor a kernel version chosen earlier through the dashboard:
+	// the managed binary under <data>/kernels wins over the bundled
+	// one until the user switches back.
+	if b, err := os.ReadFile(srv.kernelChoicePath()); err == nil {
+		if v := strings.TrimSpace(string(b)); stableVersionRe.MatchString(v) && v != srv.bundledVersion {
+			if p := srv.managedKernelPath(v); fileExists(p) {
+				srv.applyKernelBin(p, v)
+				log.Printf("kernel: using managed %s (%s)", v, p)
 			}
 		}
 	}

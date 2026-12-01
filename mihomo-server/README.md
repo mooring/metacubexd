@@ -30,7 +30,6 @@ mxserver/
   profiles/          your profile store (empty in git; profiles are never committed)
   data/              created at runtime: config.yaml, active.txt, mihomo.log, geo caches
   mxserver.service   systemd unit
-  Dockerfile
 ```
 
 ## Run
@@ -89,10 +88,6 @@ sudo systemctl daemon-reload && sudo systemctl enable --now mxserver
 
 Put `CONTROL_TOKEN` / `CLASH_SECRET` in `/opt/mxserver/mxserver.env`
 (referenced by the unit, mode 600).
-
-## Docker
-
-`docker build -t mxserver . && docker run -d --name mxserver -p 8080:8080 -p 9090:9090 -p 7890:7890 -p 7891:7891 -e CONTROL_TOKEN=... -e CLASH_SECRET=... -v mxdata:/app/data -v mxprofiles:/app/profiles mxserver`
 
 ## Security notes
 

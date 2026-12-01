@@ -94,8 +94,10 @@ from mxserver — no separate agent needed:
   Unimplemented features (system proxy, WebDAV backup, the visual
   config editor) stay hidden in the UI.
 - Config edits in the dashboard are saved, not just hot-applied:
-  `GET/PUT /api/control/config/section` reads/replaces one top-level
-  section of the active profile (`value: null` deletes it). The
+  `GET/PUT /api/control/config/section` reads/updates one top-level
+  section of the active profile (map values merge like a mihomo
+  PATCH, so partial saves can't drop sibling fields; `value: null`
+  deletes the key). The
   config page's PATCH-then-persist flow sends `restart: false` (the
   change is already live); a plain PUT re-activates the profile with
   one kernel restart. Saved sections are re-rendered into the running

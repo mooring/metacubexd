@@ -1933,11 +1933,14 @@ func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {
 // --- config sections ----------------------------------------------------------
 
 // The dashboard's config editors work per top-level section of the
-// ACTIVE profile: GET reads one key, PUT replaces it in the stored
-// profile. The generic config page hot-applies each edit through
-// mihomo's PATCH /configs first and then persists it here with
-// restart:false; dedicated editors (tunnels, sniffer, ...) PUT
-// without the flag and get one re-activation with a kernel restart.
+// ACTIVE profile: GET reads one key, PUT updates it in the stored
+// profile — map values MERGE into the existing section (the config
+// page persists partial PATCH bodies), scalars and arrays replace,
+// and a null value deletes the key. The generic config page
+// hot-applies each edit through mihomo's PATCH /configs first and
+// then persists it here with restart:false; dedicated editors
+// (tunnels, sniffer, ...) PUT without the flag and get one
+// re-activation with a kernel restart.
 var sectionKeyRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 func (s *Server) handleGetConfigSection(w http.ResponseWriter, r *http.Request) {
@@ -2060,12 +2063,41 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 	root := doc.Content[0]
 	if value == nil {
 		mapDelete(root, req.Key)
-	} else {
-		node, err := jsonToYAML(value)
-		if err != nil {
+	} else if obj, isObj := value.(map[string]any); isObj {
+		if existing := mapGet(root, req.Key); existing != nil && existing.Kind == yaml.MappingNode {
+			// Merge, mirroring mihomo's PATCH /configs: the config
+			// page persists the same PARTIAL value it hot-applied, so
+			// replacing the whole section would drop sibling fields —
+			// a one-field dns save once wiped fake-ip-range and left
+			// the profile failing validation. Sub-keys present in
+			// the value are set; a null sub-value clears that sub-key.
+			keys := make([]string, 0, len(obj))
+			for k := range obj {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if obj[k] == nil {
+					mapDelete(existing, k)
+					continue
+				}
+				child, err := jsonToYAML(obj[k])
+				if err != nil {
+					writeErr(w, http.StatusBadRequest, err)
+					return
+				}
+				mapSet(existing, k, child)
+			}
+		} else if node, err := jsonToYAML(value); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
+		} else {
+			mapSet(root, req.Key, node)
 		}
+	} else if node, err := jsonToYAML(value); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	} else {
 		mapSet(root, req.Key, node)
 	}
 	out, err := encodeDoc(doc)

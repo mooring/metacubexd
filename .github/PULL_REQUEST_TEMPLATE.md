@@ -24,7 +24,7 @@ Closes #
 - [ ] I have added/updated tests where applicable
 - [ ] `pnpm typecheck` passes
 - [ ] I have updated documentation if behavior changed
-- [ ] I have tested on the relevant platform(s): <!-- e.g. macOS arm64, Windows x64, Docker -->
+- [ ] I have tested on the relevant platform(s): <!-- e.g. macOS arm64, Windows x64 -->
 
 ## Testing Performed
 

@@ -22,26 +22,19 @@ This is a pnpm 10 workspace with four workspaces:
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | `packages/ui`    | Nuxt 4/Vue 3 dashboard shared by every runtime form                                                       |
 | `packages/agent` | Framework-neutral Control API, profile store, kernel supervisor, scheduler, and shared types              |
-| `apps/server`    | Nitro all-in-one server that serves the UI and mounts the agent                                           |
-| `apps/desktop`   | Electron shell, local control server, OS integration, privileged TUN helper, and bundled kernel packaging |
 
 Do not move host-specific behavior into `packages/ui`. Put reusable lifecycle,
-profile, and Control API behavior in `packages/agent`; keep Docker/Nitro wiring in
-`apps/server` and Electron/OS wiring in `apps/desktop`.
+profile, and Control API behavior in `packages/agent`.
 
 ## Runtime Forms
 
-There are three runtime forms:
+There are two runtime forms:
 
 1. **Hosted panel**: the static UI connects directly to a user-managed Mihomo.
-   There is no Control Agent, so agent-only features remain hidden. The
-   standalone panel Docker image is another distribution of this form.
-2. **Desktop app**: Electron serves the bundled UI from a loopback control
-   server, runs a local Control Agent, and supervises a bundled Mihomo. The
-   preload bridge injects the per-launch Control and Clash endpoints.
-3. **All-in-one server**: Nitro serves the UI and `/api/control` on the control
-   port and supervises the bundled Mihomo in the same container. The Clash API
-   and mixed proxy remain separate ports.
+   There is no Control Agent, so agent-only features remain hidden.
+2. **Go control server**: the `mihomo-server/` directory holds a standalone
+   Go server that serves this UI, mounts the Control Agent, and supervises
+   a mihomo kernel, as a plain binary.
 
 Default server ports are `8080` for UI + Control API, `9090` for the Clash API,
 and `7890` for the mixed proxy. Desktop ports are selected from free loopback
@@ -103,21 +96,12 @@ Run commands from the repository root unless noted.
 pnpm install       # install the workspace
 pnpm dev           # alias for dev:ui; pure-panel Nuxt development
 pnpm dev:ui        # Nuxt UI development server
-pnpm dev:server    # generate the UI, then start Nitro development
-pnpm dev:desktop   # fetch Mihomo and run Nuxt + Electron with renderer HMR
 pnpm build:ui      # nuxt generate -> packages/ui/.output/public
-pnpm build:server  # build the Nitro/agent workspace only
-pnpm build:desktop # electron-vite build only; does not package installers
-pnpm build         # build:ui, then build:server
+pnpm build         # alias for build:ui
 pnpm generate      # build:ui, then copy packages/ui/.output to root .output
 pnpm typecheck     # run workspace typecheck scripts
 pnpm lint          # runs available lint scripts; currently UI only and auto-fixes
 ```
-
-Desktop installers require the additional renderer generation/copy, kernel
-staging, and `electron-builder` steps shown in `.github/workflows/release.yml`.
-The package-level `pnpm --filter @metacubexd/desktop package` script only invokes
-`electron-builder`; it assumes those prerequisites already exist.
 
 ### Package checks
 
@@ -127,10 +111,6 @@ pnpm --filter @metacubexd/ui test:e2e
 pnpm --filter @metacubexd/ui typecheck
 pnpm --filter @metacubexd/agent test
 pnpm --filter @metacubexd/agent typecheck
-pnpm --filter @metacubexd/server test
-pnpm --filter @metacubexd/server typecheck
-pnpm --filter @metacubexd/desktop test
-pnpm --filter @metacubexd/desktop typecheck
 ```
 
 Prefer a targeted Vitest invocation while iterating, then run the owning
@@ -142,9 +122,6 @@ workspace's full test and typecheck scripts before handoff.
   browser-flow specs live in `packages/ui/e2e/`.
 - Agent tests live in `packages/agent/src/**/*.test.ts` and use injected process,
   filesystem, fetch, and timer seams instead of a real kernel.
-- Server tests live under `apps/server/**/__tests__/`.
-- Desktop tests live under `apps/desktop/src/**/__tests__/` and must not perform
-  real elevation or OS changes.
 
 Add regression coverage in the workspace that owns the behavior. Use
 `packages/agent/MANUAL.md` only when real Mihomo or network behavior must be
@@ -159,11 +136,7 @@ verified outside the deterministic test suite.
 - `pnpm lint` invokes ESLint with `--fix`; inspect resulting changes and do not
   run it casually across unrelated work.
 - Do not hand-edit generated output: `.nuxt/`, `.nitro/`, `.output/`,
-  `packages/ui/.output/`, `apps/server/.output/`, `apps/desktop/out/`,
-  `apps/desktop/renderer/`, or `apps/desktop/dist/`.
-- Do not hand-edit downloaded kernel artifacts in `apps/desktop/resources/`
-  (`mihomo`, `mihomo.exe`, `wintun.dll`, or `.mihomo-target`). The tracked
-  `default-config.yaml` is source and may be edited intentionally.
+  `packages/ui/.output/`.
 - Do not edit `CHANGELOG.md`; release-please owns it.
 - Do not edit `pnpm-lock.yaml` manually; regenerate it through pnpm when a
   dependency change is intentional.

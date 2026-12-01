@@ -120,7 +120,7 @@ export function createSupervisor(
   // The readiness poll opens a *client* socket, so it must target loopback, not
   // the wildcard bind host. The server binds external-controller on 0.0.0.0 so
   // the published container port is reachable, but connecting a client to
-  // 0.0.0.0 (or ::) isn't routable on every host — on some NAS/Docker network
+  // 0.0.0.0 (or ::) isn't routable on every host — on some NAS network
   // stacks it fails, so every poll misses, the start timeout elapses, and the
   // supervisor SIGKILLs an otherwise-healthy kernel: "errored (pid N)" with a
   // dashboard that can't reach the core (#2098). Rewrite a wildcard host to

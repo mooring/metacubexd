@@ -20,7 +20,7 @@ interface MetacubexdBridge {
   hotkeys?: DesktopHotkeysBridge
 }
 
-// Desktop-shell settings surface (see apps/desktop/src/preload/bridge.ts —
+// Desktop-shell settings surface (see the desktop shell preload bridge —
 // kept structurally identical here; the UI never imports desktop code).
 export interface DesktopShellSettings {
   silentUpdateCheck: boolean
@@ -56,7 +56,7 @@ const NOOP_CONTROLS: DesktopWindowControls = {
 /**
  * Detect the Electron desktop shell and expose its window-control bridge. Reads
  * the static `window.metacubexd` object the preload injects (see
- * apps/desktop/src/preload/index.ts). SSR / web build: no bridge → isDesktop
+ * the desktop shell preload). SSR / web build: no bridge → isDesktop
  * false and no-op controls. Any missing bridge method falls back to a no-op so
  * an older/partial preload can't throw at the call site.
  */

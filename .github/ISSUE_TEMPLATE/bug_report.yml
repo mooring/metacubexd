@@ -18,7 +18,6 @@ body:
       options:
         - Hosted Panel (official sites or self-hosted static)
         - Desktop App (Electron)
-        - All-in-One Server (Docker)
     validations:
       required: true
 
@@ -42,7 +41,6 @@ body:
         - Windows (arm64)
         - Linux (x64)
         - Linux (arm64)
-        - Docker / Container
         - Other
     validations:
       required: true

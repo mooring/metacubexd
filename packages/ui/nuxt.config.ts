@@ -43,10 +43,9 @@ export default defineNuxtConfig({
 
   // Runtime config
   // Public keys can be overridden at runtime via NUXT_PUBLIC_* env vars.
-  // The standalone panel container maps DEFAULT_BACKEND_URL onto
-  // NUXT_PUBLIC_DEFAULT_BACKEND_URL in docker-entrypoint.sh so operators can
-  // pre-fill the connect form without rebuilding — see README ("Pre-fill the
-  // backend address"). The empty string here is only the build-time default.
+  // Operators can set NUXT_PUBLIC_DEFAULT_BACKEND_URL at runtime to
+  // pre-fill the connect form without rebuilding. The empty string here is
+  // only the build-time default.
   runtimeConfig: {
     public: {
       appVersion: pkg.version,

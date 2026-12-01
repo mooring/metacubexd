@@ -53,7 +53,7 @@ const visible = ref(false)
 let advanceTimer: ReturnType<typeof setTimeout> | null = null
 
 // The optional system-proxy step is dropped where the capability is absent
-// (e.g. a Linux/Docker server), collapsing the flow to welcome -> import -> done.
+// (e.g. a Linux server), collapsing the flow to welcome -> import -> done.
 const hasSystemProxyStep = computed(() => systemProxy.available.value)
 type StepKey = 'welcome' | 'import' | 'systemProxy' | 'done'
 const steps = computed<StepKey[]>(() => {

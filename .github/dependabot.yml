@@ -14,10 +14,6 @@ updates:
       # balloons the dist with unused ts/css/html workers (#2101).
       - dependency-name: monaco-editor
 
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: daily
 
   - package-ecosystem: github-actions
     directory: /

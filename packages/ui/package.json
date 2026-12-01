@@ -24,8 +24,9 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "@metacubexd/config-editor": "workspace:*",
     "@floating-ui/vue": "catalog:",
+    "@fontsource/ubuntu": "^5.3.0",
+    "@metacubexd/config-editor": "workspace:*",
     "@nuxt/fonts": "catalog:",
     "@nuxtjs/i18n": "catalog:",
     "@nuxtjs/tailwindcss": "catalog:",

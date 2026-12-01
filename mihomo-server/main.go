@@ -12,6 +12,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -23,11 +24,15 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -123,12 +128,15 @@ func encodeDoc(doc *yaml.Node) ([]byte, error) {
 // Kernel supervisor
 
 type Kernel struct {
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	bin     string
-	dataDir string
-	cfgPath string
-	logPath string
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	bin       string
+	dataDir   string
+	cfgPath   string
+	logPath   string
+	startedAt time.Time
+	lastExit  *int
+	lastErr   string
 }
 
 func (k *Kernel) runningLocked() (bool, int) {
@@ -142,6 +150,13 @@ func (k *Kernel) Status() (bool, int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.runningLocked()
+}
+
+// details returns the bookkeeping the UI's KernelState shape needs.
+func (k *Kernel) details() (startedAt time.Time, lastExit *int, lastErr string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.startedAt, k.lastExit, k.lastErr
 }
 
 func (k *Kernel) Start() error {
@@ -165,9 +180,19 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.cmd = cmd
+	k.startedAt = time.Now()
 	go func() {
-		cmd.Wait()
+		err := cmd.Wait()
 		lf.Close()
+		if err != nil {
+			k.mu.Lock()
+			if ee, ok := err.(*exec.ExitError); ok {
+				code := ee.ExitCode()
+				k.lastExit = &code
+			}
+			k.lastErr = err.Error()
+			k.mu.Unlock()
+		}
 	}()
 	log.Printf("kernel started (pid %d)", cmd.Process.Pid)
 	return nil
@@ -182,6 +207,7 @@ func (k *Kernel) Stop() error {
 	}
 	p := k.cmd.Process
 	k.cmd = nil
+	k.startedAt = time.Time{}
 	if err := p.Signal(syscall.SIGTERM); err != nil {
 		return err
 	}
@@ -238,8 +264,44 @@ func (k *Kernel) Reload(apiAddr, secret string) bool {
 // Server
 
 type Server struct {
-	cfg    Config
-	kernel *Kernel
+	cfg           Config
+	kernel        *Kernel
+	kernelVersion string
+}
+
+// kernelState is the dashboard's KernelState shape (types/control.ts):
+// it also carries the external-controller address and secret, which is
+// how the UI learns where the kernel API lives.
+type kernelState struct {
+	Status             string `json:"status"`
+	Pid                int    `json:"pid,omitempty"`
+	StartedAt          int64  `json:"startedAt,omitempty"`
+	Version            string `json:"version,omitempty"`
+	ExternalController string `json:"externalController"`
+	Secret             string `json:"secret"`
+	LastExitCode       *int   `json:"lastExitCode,omitempty"`
+	LastError          string `json:"lastError,omitempty"`
+}
+
+func (s *Server) kernelState() kernelState {
+	running, pid := s.kernel.Status()
+	startedAt, lastExit, lastErr := s.kernel.details()
+	st := kernelState{
+		Status:             "stopped",
+		ExternalController: s.cfg.APIAddr,
+		Secret:             s.cfg.Secret,
+		LastExitCode:       lastExit,
+		LastError:          lastErr,
+	}
+	if running {
+		st.Status = "running"
+		st.Pid = pid
+		st.Version = s.kernelVersion
+		if !startedAt.IsZero() {
+			st.StartedAt = startedAt.UnixMilli()
+		}
+	}
+	return st
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -298,6 +360,128 @@ func (s *Server) readOverrides(name string) []string {
 	return out
 }
 
+// --- profile metadata (dashboard contract) ----------------------------------
+
+// profileSidecar persists what the profile file itself cannot say: the
+// subscription URL a remote profile was imported from (needed for
+// refresh), the raw subscription-userinfo header, and the auto-update
+// interval the UI sets. Stored as <name>.meta.json next to the profile.
+type profileSidecar struct {
+	URL            string `json:"url,omitempty"`
+	Userinfo       string `json:"userinfo,omitempty"`
+	UpdateInterval int    `json:"updateInterval,omitempty"`
+}
+
+func (s *Server) metaPath(name string) string {
+	return filepath.Join(s.cfg.ProfilesDir, name+".meta.json")
+}
+
+func (s *Server) loadSidecar(name string) profileSidecar {
+	var sc profileSidecar
+	b, err := os.ReadFile(s.metaPath(name))
+	if err != nil {
+		return sc
+	}
+	json.Unmarshal(b, &sc) //nolint:errcheck
+	return sc
+}
+
+func (s *Server) saveSidecar(name string, sc profileSidecar) {
+	b, err := json.Marshal(sc)
+	if err != nil {
+		return
+	}
+	os.WriteFile(s.metaPath(name), b, 0o644) //nolint:errcheck
+}
+
+type subInfo struct {
+	Upload   int64 `json:"upload"`
+	Download int64 `json:"download"`
+	Total    int64 `json:"total"`
+	Expire   int64 `json:"expire"`
+}
+
+// parseUserinfo parses a subscription-userinfo header
+// ("upload=..; download=..; total=..; expire=.."). Returns nil when the
+// header carries no numbers at all.
+func parseUserinfo(raw string) *subInfo {
+	if raw == "" {
+		return nil
+	}
+	si := &subInfo{}
+	seen := false
+	for _, part := range strings.Split(raw, ";") {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		v, err := strconv.ParseInt(strings.TrimSpace(kv[1]), 10, 64)
+		if err != nil {
+			continue
+		}
+		switch strings.TrimSpace(kv[0]) {
+		case "upload":
+			si.Upload, seen = v, true
+		case "download":
+			si.Download, seen = v, true
+		case "total":
+			si.Total, seen = v, true
+		case "expire":
+			si.Expire, seen = v, true
+		}
+	}
+	if !seen {
+		return nil
+	}
+	return si
+}
+
+// profileMeta builds the dashboard's ProfileMeta shape for one profile.
+func (s *Server) profileMeta(name string) map[string]any {
+	sc := s.loadSidecar(name)
+	typ := "local"
+	if sc.URL != "" {
+		typ = "remote"
+	}
+	var updated int64
+	if fi, err := os.Stat(s.profilePath(name)); err == nil {
+		updated = fi.ModTime().UnixMilli()
+	}
+	m := map[string]any{
+		"id": name, "name": name, "type": typ, "updatedAt": updated,
+	}
+	if sc.URL != "" {
+		m["url"] = sc.URL
+	}
+	if sc.UpdateInterval > 0 {
+		m["updateInterval"] = sc.UpdateInterval
+	}
+	if si := parseUserinfo(sc.Userinfo); si != nil {
+		m["subscriptionInfo"] = si
+	}
+	if name == s.activeName() {
+		m["active"] = true
+	}
+	return m
+}
+
+func (s *Server) profileNames() []string {
+	entries, err := os.ReadDir(s.cfg.ProfilesDir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !(strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ".yml")) {
+			continue
+		}
+		names = append(names, strings.TrimSuffix(strings.TrimSuffix(n, ".yaml"), ".yml"))
+	}
+	sort.Strings(names)
+	return names
+}
+
 // buildConfig renders the active config for a profile: the stored YAML with
 // the controller address/secret injected and override rules prepended.
 func (s *Server) buildConfig(name string) ([]byte, error) {
@@ -305,15 +489,25 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := parseDoc(raw)
+	out, err := s.renderContent(raw, s.readOverrides(name))
 	if err != nil {
 		return nil, fmt.Errorf("profile %s: %w", name, err)
+	}
+	return out, nil
+}
+
+// renderContent injects the controller address/secret into a config
+// document and prepends any override rules.
+func (s *Server) renderContent(raw []byte, overrides []string) ([]byte, error) {
+	doc, err := parseDoc(raw)
+	if err != nil {
+		return nil, err
 	}
 	root := doc.Content[0]
 	mapSet(root, "external-controller", strNode(s.cfg.APIAddr))
 	mapSet(root, "secret", strNode(s.cfg.Secret))
 
-	if overrides := s.readOverrides(name); len(overrides) > 0 {
+	if len(overrides) > 0 {
 		rules := mapGet(root, "rules")
 		if rules == nil || rules.Kind != yaml.SequenceNode {
 			rules = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
@@ -337,10 +531,10 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 // downloader remains the fallback.
 var geodataFiles = []string{"geoip.metadb", "geosite.dat"}
 
-func (s *Server) ensureGeodata() {
+func (s *Server) ensureGeodata(force bool) {
 	for _, name := range geodataFiles {
 		dst := filepath.Join(s.cfg.DataDir, name)
-		if fileExists(dst) {
+		if !force && fileExists(dst) {
 			continue
 		}
 		url := "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/" + name
@@ -379,8 +573,27 @@ func (s *Server) ensureGeodata() {
 	}
 }
 
+// validateConfigFile runs `mihomo -t` on a rendered config file.
+// It is a no-op when validation is disabled or no binary is known.
+func (s *Server) validateConfigFile(path string) error {
+	if !s.cfg.Validate || s.cfg.MihomoBin == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.cfg.MihomoBin, "-t", "-d", s.cfg.DataDir, "-f", path)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) > 6 {
+			lines = lines[len(lines)-6:]
+		}
+		return fmt.Errorf("mihomo -t rejected the config: %s", strings.Join(lines, " | "))
+	}
+	return nil
+}
+
 func (s *Server) activate(name string) error {
-	s.ensureGeodata()
+	s.ensureGeodata(false)
 	out, err := s.buildConfig(name)
 	if err != nil {
 		return err
@@ -390,18 +603,14 @@ func (s *Server) activate(name string) error {
 	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
 		return err
 	}
-	if s.cfg.Validate && s.cfg.MihomoBin != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, s.cfg.MihomoBin, "-t", "-d", s.cfg.DataDir, "-f", tmpPath)
-		if b, err := cmd.CombinedOutput(); err != nil {
-			os.Remove(tmpPath)
-			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-			if len(lines) > 6 {
-				lines = lines[len(lines)-6:]
-			}
-			return fmt.Errorf("mihomo -t rejected the config: %s", strings.Join(lines, " | "))
-		}
+	if err := s.validateConfigFile(tmpPath); err != nil {
+		os.Remove(tmpPath)
+		return err
+	}
+	// Keep the previously working config as config.yaml.bak so the
+	// dashboard's rollback action has something to restore.
+	if cur, err := os.ReadFile(cfgPath); err == nil {
+		os.WriteFile(cfgPath+".bak", cur, 0o644) //nolint:errcheck
 	}
 	if err := os.Rename(tmpPath, cfgPath); err != nil {
 		return err
@@ -430,51 +639,88 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-type profileInfo struct {
-	Name          string `json:"name"`
-	Size          int64  `json:"size"`
-	Modified      string `json:"modified"`
-	Active        bool   `json:"active"`
-	OverrideRules int    `json:"overrideRules"`
+func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
+	out := []map[string]any{}
+	for _, name := range s.profileNames() {
+		out = append(out, s.profileMeta(name))
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
-	entries, err := os.ReadDir(s.cfg.ProfilesDir)
+func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
 	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	content, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("no such profile: %s", name))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"meta": s.profileMeta(name), "content": string(content),
+	})
+}
+
+const minimalProfile = `proxies: []
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - DIRECT
+rules:
+  - MATCH,PROXY
+`
+
+func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name    string  `json:"name"`
+		Content *string `json:"content"`
+		Type    string  `json:"type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Type != "" && req.Type != "local" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("profile type %q is not supported by mxserver (local and remote only)", req.Type))
+		return
+	}
+	name, err := sanitizeName(req.Name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if fileExists(s.profilePath(name)) {
+		writeErr(w, http.StatusConflict, fmt.Errorf("profile %s already exists", name))
+		return
+	}
+	content := minimalProfile
+	if req.Content != nil {
+		content = *req.Content
+	}
+	if _, err := parseDoc([]byte(content)); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("not a valid mihomo YAML: %w", err))
+		return
+	}
+	if err := os.WriteFile(s.profilePath(name), []byte(content), 0o644); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	active := s.activeName()
-	var out []profileInfo
-	for _, e := range entries {
-		n := e.Name()
-		if e.IsDir() || !(strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ".yml")) {
-			continue
-		}
-		name := strings.TrimSuffix(strings.TrimSuffix(n, ".yaml"), ".yml")
-		fi, _ := e.Info()
-		var size int64
-		var mod string
-		if fi != nil {
-			size = fi.Size()
-			mod = fi.ModTime().Format(time.RFC3339)
-		}
-		out = append(out, profileInfo{
-			Name: name, Size: size, Modified: mod,
-			Active: name == active, OverrideRules: len(s.readOverrides(name)),
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	if out == nil {
-		out = []profileInfo{}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, s.profileMeta(name))
 }
 
 func (s *Server) handlePutProfile(w http.ResponseWriter, r *http.Request) {
 	name, err := sanitizeName(r.PathValue("name"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	// The dashboard sends a JSON update ({name?, content?, updateInterval?});
+	// curl users PUT the raw YAML body. Branch on the content type.
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+		s.updateProfileJSON(w, r, name)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
@@ -493,6 +739,56 @@ func (s *Server) handlePutProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "size": len(body)})
 }
 
+func (s *Server) updateProfileJSON(w http.ResponseWriter, r *http.Request, name string) {
+	if !fileExists(s.profilePath(name)) {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("no such profile: %s", name))
+		return
+	}
+	var req struct {
+		Name           *string `json:"name"`
+		Content        *string `json:"content"`
+		UpdateInterval *int    `json:"updateInterval"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Content != nil {
+		if _, err := parseDoc([]byte(*req.Content)); err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("not a valid mihomo YAML: %w", err))
+			return
+		}
+		if err := os.WriteFile(s.profilePath(name), []byte(*req.Content), 0o644); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	if req.UpdateInterval != nil {
+		sc := s.loadSidecar(name)
+		sc.UpdateInterval = *req.UpdateInterval
+		s.saveSidecar(name, sc)
+	}
+	if req.Name != nil && *req.Name != name {
+		newName, err := sanitizeName(*req.Name)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		if fileExists(s.profilePath(newName)) {
+			writeErr(w, http.StatusConflict, fmt.Errorf("profile %s already exists", newName))
+			return
+		}
+		os.Rename(s.profilePath(name), s.profilePath(newName)) //nolint:errcheck
+		os.Rename(s.metaPath(name), s.metaPath(newName))       //nolint:errcheck
+		os.Rename(s.rulesPath(name), s.rulesPath(newName))     //nolint:errcheck
+		if s.activeName() == name {
+			os.WriteFile(filepath.Join(s.cfg.DataDir, "active.txt"), []byte(newName+"\n"), 0o644) //nolint:errcheck
+		}
+		name = newName
+	}
+	writeJSON(w, http.StatusOK, s.profileMeta(name))
+}
+
 func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	name, err := sanitizeName(r.PathValue("name"))
 	if err != nil {
@@ -505,7 +801,97 @@ func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	os.Remove(s.profilePath(name))
 	os.Remove(s.rulesPath(name))
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": name})
+	os.Remove(s.metaPath(name))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDuplicateProfile(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	content, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("no such profile: %s", name))
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	json.NewDecoder(r.Body).Decode(&req) //nolint:errcheck — body is optional
+	base := req.Name
+	if base == "" {
+		base = name + "-copy"
+	}
+	base, err = sanitizeName(base)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	target := base
+	for i := 2; fileExists(s.profilePath(target)); i++ {
+		target = fmt.Sprintf("%s-%d", base, i)
+	}
+	if err := os.WriteFile(s.profilePath(target), content, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if sc := s.loadSidecar(name); sc != (profileSidecar{}) {
+		s.saveSidecar(target, sc)
+	}
+	if rules, err := os.ReadFile(s.rulesPath(name)); err == nil {
+		os.WriteFile(s.rulesPath(target), rules, 0o644) //nolint:errcheck
+	}
+	writeJSON(w, http.StatusOK, s.profileMeta(target))
+}
+
+// fetchSubscription downloads a subscription the way a Clash client
+// would (clash.meta UA — panels content-negotiate on it) and validates
+// that the body is a mihomo YAML document.
+func (s *Server) fetchSubscription(url string) (body []byte, userinfo string, err error) {
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return nil, "", fmt.Errorf("url must be http(s)")
+	}
+	hreq, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	hreq.Header.Set("User-Agent", "clash.meta")
+	client := &http.Client{Timeout: 45 * time.Second}
+	resp, err := client.Do(hreq)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("fetch returned %s", resp.Status)
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := parseDoc(body); err != nil {
+		return nil, "", fmt.Errorf("fetched content is not a valid mihomo YAML: %w", err)
+	}
+	return body, resp.Header.Get("subscription-userinfo"), nil
+}
+
+// importSubscription fetches a subscription into the profile store and
+// records its origin in the sidecar so it can be refreshed later.
+func (s *Server) importSubscription(name, url string) error {
+	body, userinfo, err := s.fetchSubscription(url)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(s.profilePath(name), body, 0o644); err != nil {
+		return err
+	}
+	sc := s.loadSidecar(name)
+	sc.URL = url
+	sc.Userinfo = userinfo
+	s.saveSidecar(name, sc)
+	return nil
 }
 
 func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
@@ -522,44 +908,147 @@ func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("url must be http(s)"))
-		return
-	}
-	hreq, err := http.NewRequest(http.MethodGet, req.URL, nil)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	hreq.Header.Set("User-Agent", "clash.meta")
-	client := &http.Client{Timeout: 45 * time.Second}
-	resp, err := client.Do(hreq)
+	body, userinfo, err := s.fetchSubscription(req.URL)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("fetch returned %s", resp.Status))
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err)
-		return
-	}
-	if _, err := parseDoc(body); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("fetched content is not a valid mihomo YAML: %w", err))
 		return
 	}
 	if err := os.WriteFile(s.profilePath(name), body, 0o644); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	sc := s.loadSidecar(name)
+	sc.URL = req.URL
+	sc.Userinfo = userinfo
+	s.saveSidecar(name, sc)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name": name, "size": len(body),
-		"subscriptionUserinfo": resp.Header.Get("subscription-userinfo"),
+		"subscriptionUserinfo": userinfo,
 	})
+}
+
+// handleImportUI serves the dashboard's POST /profiles/import {url, name?}.
+func (s *Server) handleImportUI(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL  string  `json:"url"`
+		Name *string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var name string
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		var err error
+		name, err = sanitizeName(*req.Name)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	} else {
+		// Derive a name from the URL's last path segment (or host).
+		raw := req.URL
+		if u, err := reqURLPath(raw); err == nil {
+			raw = u
+		}
+		derived, derr := sanitizeName(raw)
+		if derr != nil || derived == "" {
+			derived = "imported"
+		}
+		name = derived
+		for i := 2; fileExists(s.profilePath(name)); i++ {
+			name = fmt.Sprintf("%s-%d", derived, i)
+		}
+	}
+	if err := s.importSubscription(name, req.URL); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.profileMeta(name))
+}
+
+func reqURLPath(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	base := path.Base(u.Path)
+	if base == "." || base == "/" || base == "" {
+		base = u.Hostname()
+	}
+	return base, nil
+}
+
+func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	sc := s.loadSidecar(name)
+	if sc.URL == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("profile %s has no subscription URL to refresh from", name))
+		return
+	}
+	if err := s.importSubscription(name, sc.URL); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.profileMeta(name))
+}
+
+func (s *Server) handleRefreshAndActivate(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	sc := s.loadSidecar(name)
+	if sc.URL == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("profile %s has no subscription URL to refresh from", name))
+		return
+	}
+	if err := s.importSubscription(name, sc.URL); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	if err := s.activate(name); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"meta": s.profileMeta(name), "kernel": s.kernelState(),
+	})
+}
+
+func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	// The dashboard expects a ValidateResult body either way (its HTTP
+	// client throws on non-2xx), so failures are reported in-band.
+	fail := func(err error) {
+		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "message": err.Error()})
+	}
+	out, err := s.buildConfig(name)
+	if err != nil {
+		fail(err)
+		return
+	}
+	s.ensureGeodata(false)
+	tmpPath := filepath.Join(s.cfg.DataDir, "validate.tmp.yaml")
+	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
+		fail(err)
+		return
+	}
+	defer os.Remove(tmpPath)
+	if err := s.validateConfigFile(tmpPath); err != nil {
+		fail(err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"valid": true, "message": "ok"})
 }
 
 func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
@@ -576,10 +1065,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	running, pid := s.kernel.Status()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"active": name, "kernelRunning": running, "kernelPid": pid,
-	})
+	writeJSON(w, http.StatusOK, s.kernelState())
 }
 
 func (s *Server) handleGetRules(w http.ResponseWriter, r *http.Request) {
@@ -670,7 +1156,175 @@ func (s *Server) handleKernel(action string) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
-		s.handleStatus(w, r)
+		writeJSON(w, http.StatusOK, s.kernelState())
+	}
+}
+
+func (s *Server) handleKernelStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.kernelState())
+}
+
+// handleKernelRollback restores the config.yaml.bak left by the previous
+// activation and restarts the kernel on it.
+func (s *Server) handleKernelRollback(w http.ResponseWriter, r *http.Request) {
+	cfgPath := filepath.Join(s.cfg.DataDir, "config.yaml")
+	bak, err := os.ReadFile(cfgPath + ".bak")
+	if err != nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("no backup config to roll back to"))
+		return
+	}
+	if err := os.WriteFile(cfgPath, bak, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.restartOrStart(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.kernelState())
+}
+
+// handleKernelRecover resets the running config to a minimal direct-only
+// one — the last-resort escape hatch when even the backup is bad.
+func (s *Server) handleKernelRecover(w http.ResponseWriter, r *http.Request) {
+	out, err := s.renderContent([]byte(minimalProfile), nil)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	cfgPath := filepath.Join(s.cfg.DataDir, "config.yaml")
+	if cur, err := os.ReadFile(cfgPath); err == nil {
+		os.WriteFile(cfgPath+".bak", cur, 0o644) //nolint:errcheck
+	}
+	tmpPath := cfgPath + ".tmp"
+	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.validateConfigFile(tmpPath); err != nil {
+		os.Remove(tmpPath)
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	if err := os.Rename(tmpPath, cfgPath); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	os.Remove(filepath.Join(s.cfg.DataDir, "active.txt"))
+	if err := s.restartOrStart(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.kernelState())
+}
+
+func (s *Server) restartOrStart() error {
+	if ok, _ := s.kernel.Status(); ok {
+		return s.kernel.Restart()
+	}
+	return s.kernel.Start()
+}
+
+// --- dashboard info / geo / runtime config ----------------------------------
+
+// serverVersion is reported to the dashboard in /api/control/info.
+const serverVersion = "1.1.0"
+
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "geo-assets", "runtime-config"}
+
+func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
+	if s.kernelVersion != "" {
+		kernel["version"] = s.kernelVersion
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"hasAgent": true,
+		"version":  serverVersion,
+		"platform": map[string]string{"os": runtime.GOOS, "arch": runtime.GOARCH},
+		"kernel":   kernel,
+		"features": controlFeatures,
+	})
+}
+
+func (s *Server) handleGeoUpdate(w http.ResponseWriter, r *http.Request) {
+	s.ensureGeodata(true)
+	files := []string{}
+	for _, name := range geodataFiles {
+		if fileExists(filepath.Join(s.cfg.DataDir, name)) {
+			files = append(files, name)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": len(files) > 0, "files": files})
+}
+
+func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {
+	b, _ := os.ReadFile(filepath.Join(s.cfg.DataDir, "config.yaml"))
+	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
+	w.Write(b) //nolint:errcheck
+}
+
+// handleKernelLogs streams the kernel log file as Server-Sent Events in
+// the dashboard's ControlLogEvent shape: one flat 'state' frame first,
+// then a 'log' frame per line, following appends until the client goes
+// away. The kernel's stdout/stderr both land in mihomo.log.
+func (s *Server) handleKernelLogs(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, fmt.Errorf("streaming unsupported"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	send := func(v any) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		fmt.Fprintf(w, "data: %s\n\n", b)
+		flusher.Flush()
+	}
+	// The 'state' frame is the flat KernelState plus its type tag.
+	state := map[string]any{}
+	if b, err := json.Marshal(s.kernelState()); err == nil {
+		json.Unmarshal(b, &state) //nolint:errcheck
+	}
+	state["type"] = "state"
+	send(state)
+
+	logPath := s.kernel.logPath
+	var offset int64
+	if fi, err := os.Stat(logPath); err == nil {
+		// Replay at most the last 64 KiB as backlog.
+		if fi.Size() > 64<<10 {
+			offset = fi.Size() - (64 << 10)
+		}
+	}
+	deadline := time.NewTicker(300 * time.Millisecond)
+	defer deadline.Stop()
+	for {
+		if f, err := os.Open(logPath); err == nil {
+			if _, err := f.Seek(offset, io.SeekStart); err == nil {
+				sc := bufio.NewScanner(f)
+				sc.Buffer(make([]byte, 64<<10), 1<<20)
+				for sc.Scan() {
+					line := sc.Text()
+					send(map[string]any{
+						"type": "log", "stream": "stdout",
+						"line": line, "ts": time.Now().UnixMilli(),
+					})
+				}
+				if pos, err := f.Seek(0, io.SeekCurrent); err == nil {
+					offset = pos
+				}
+			}
+			f.Close()
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-deadline.C:
+		}
 	}
 }
 
@@ -686,6 +1340,11 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		// EventSource cannot send an Authorization header, so the SSE
+		// log stream also accepts the token as a query parameter.
+		if got == "" && r.URL.Path == "/api/control/kernel/logs" {
+			got = r.URL.Query().Get("token")
+		}
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.Token)) != 1 {
 			writeErr(w, http.StatusUnauthorized, fmt.Errorf("bad or missing control token"))
 			return
@@ -700,17 +1359,42 @@ func (s *Server) routes() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/control/status", s.handleStatus)
+	mux.HandleFunc("GET /api/control/info", s.handleInfo)
 	mux.HandleFunc("GET /api/control/profiles", s.handleListProfiles)
+	mux.HandleFunc("POST /api/control/profiles", s.handleCreateProfile)
+	mux.HandleFunc("GET /api/control/profiles/{name}", s.handleGetProfile)
 	mux.HandleFunc("PUT /api/control/profiles/{name}", s.handlePutProfile)
 	mux.HandleFunc("DELETE /api/control/profiles/{name}", s.handleDeleteProfile)
 	mux.HandleFunc("POST /api/control/profiles/import-url", s.handleImportURL)
+	mux.HandleFunc("POST /api/control/profiles/import", s.handleImportUI)
 	mux.HandleFunc("POST /api/control/profiles/{name}/activate", s.handleActivate)
+	mux.HandleFunc("POST /api/control/profiles/{name}/duplicate", s.handleDuplicateProfile)
+	mux.HandleFunc("POST /api/control/profiles/{name}/refresh", s.handleRefresh)
+	mux.HandleFunc("POST /api/control/profiles/{name}/refresh-and-activate", s.handleRefreshAndActivate)
+	mux.HandleFunc("POST /api/control/profiles/{name}/validate", s.handleValidate)
 	mux.HandleFunc("GET /api/control/profiles/{name}/rules", s.handleGetRules)
 	mux.HandleFunc("PUT /api/control/profiles/{name}/rules", s.handlePutRules)
 	mux.HandleFunc("POST /api/control/profiles/{name}/rules", s.handleAppendRules)
+	mux.HandleFunc("GET /api/control/kernel/status", s.handleKernelStatus)
 	mux.HandleFunc("POST /api/control/kernel/start", s.handleKernel("start"))
 	mux.HandleFunc("POST /api/control/kernel/stop", s.handleKernel("stop"))
 	mux.HandleFunc("POST /api/control/kernel/restart", s.handleKernel("restart"))
+	mux.HandleFunc("POST /api/control/kernel/rollback", s.handleKernelRollback)
+	mux.HandleFunc("POST /api/control/kernel/recover", s.handleKernelRecover)
+	mux.HandleFunc("GET /api/control/kernel/logs", s.handleKernelLogs)
+	mux.HandleFunc("POST /api/control/geo/update", s.handleGeoUpdate)
+	mux.HandleFunc("GET /api/control/config/runtime", s.handleRuntimeConfig)
+
+	// config.js is how the dashboard learns the control token: serving
+	// it dynamically (instead of the static placeholder in the UI
+	// bundle) unlocks the management UI automatically for anyone who
+	// can load the dashboard — the all-in-one deployment model the UI
+	// was built for. The token still gates the API itself.
+	mux.HandleFunc("GET /config.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintf(w, "window.__METACUBEXD_CONFIG__ = {\"defaultBackendURL\":\"\",\"githubToken\":\"\",\"controlToken\":%q};\n", s.cfg.Token)
+	})
 
 	// Static MetaCubeXD UI with SPA fallback.
 	fileServer := http.FileServer(http.Dir(s.cfg.UIDir))
@@ -817,6 +1501,16 @@ func main() {
 			cfgPath: filepath.Join(cfg.DataDir, "config.yaml"),
 			logPath: filepath.Join(cfg.DataDir, "mihomo.log"),
 		},
+	}
+	if cfg.MihomoBin != "" {
+		if out, err := exec.Command(cfg.MihomoBin, "-v").Output(); err == nil {
+			for _, f := range strings.Fields(string(out)) {
+				if strings.HasPrefix(f, "v") && strings.Count(f, ".") >= 2 {
+					srv.kernelVersion = f
+					break
+				}
+			}
+		}
 	}
 
 	if cfg.Autostart && cfg.MihomoBin != "" && fileExists(srv.kernel.cfgPath) {

@@ -78,6 +78,36 @@ Appending/replacing rules on the **active** profile re-activates it, so the
 change is live in the kernel within a second (verified: the rule shows up in
 mihomo's `GET /rules`).
 
+## Dashboard management UI
+
+mxserver also speaks the dashboard's own agent contract, so the bundled
+MetaCubeXD UI gains its **Profiles** and **Control** pages when served
+from mxserver — no separate agent needed:
+
+- `GET /config.js` is served dynamically with the control token, so the
+  management UI unlocks automatically for anyone who can load the
+  dashboard (the all-in-one model the UI was built for). The token still
+  gates every API call.
+- `GET /api/control/info` reports the features mxserver implements:
+  `profiles`, `kernel-control`, `logs-sse`, `geo-assets`,
+  `runtime-config`. Unimplemented features (TUN, system proxy, WebDAV
+  backup, the visual config editor) stay hidden in the UI.
+- Profiles in the UI's shapes: `GET/POST /api/control/profiles`,
+  `GET/PUT/DELETE /api/control/profiles/{id}` (PUT takes a JSON update;
+  a raw YAML body still works), `POST /api/control/profiles/import`
+  (`{"url": "...", "name": "..."}` — name optional),
+  `.../{id}/duplicate|refresh|refresh-and-activate|validate|activate`.
+  Imported subscriptions remember their URL in a `<name>.meta.json`
+  sidecar, which powers refresh and the subscription-usage card.
+- Kernel in the UI's shapes: `GET /api/control/kernel/status`,
+  `POST /api/control/kernel/start|stop|restart|rollback|recover`
+  (rollback restores the `config.yaml.bak` left by the previous
+  activation; recover resets to a minimal direct-only config),
+  `GET /api/control/kernel/logs` (SSE stream of the kernel log; accepts
+  `?token=` because EventSource cannot send headers).
+- `POST /api/control/geo/update` refreshes the geodata files;
+  `GET /api/control/config/runtime` returns the running config as YAML.
+
 ## systemd
 
 ```sh
@@ -91,9 +121,11 @@ Put `CONTROL_TOKEN` / `CLASH_SECRET` in `/opt/mxserver/mxserver.env`
 
 ## Security notes
 
-- Trusted LAN only, or put a TLS reverse proxy in front. The UI itself is
-  served unauthenticated (it holds no secrets); the control API requires
-  the token and the mihomo API requires the secret.
+- Trusted LAN only, or put a TLS reverse proxy in front. The control API
+  requires the token and the mihomo API requires the secret — but note
+  `/config.js` hands the control token to anyone who can load the
+  dashboard, so treat "can open the dashboard" as "can manage profiles
+  and the kernel".
 - Don't expose 8080/9090 to the public internet as-is.
 
 ## Known limits (v1)

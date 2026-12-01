@@ -62,6 +62,7 @@ export type ControlFeature =
   | 'config-sections'
   | 'visual-config-editor'
   | 'tun'
+  | 'extend'
 
 export interface ProfileEditorSnapshot {
   profile: ProfileMeta
@@ -174,4 +175,16 @@ export interface TunStatus {
   enabled: boolean
   mode: 'sidecar' | 'tun'
   stack?: string
+}
+
+// GET/PUT /api/control/extend (capability-gated 'extend'). The global
+// rules extend, in Clash Verge's shape: prepend rules run before a
+// profile's own rules, append rules after them, and delete removes
+// exact-matching rules from the profile's list. One global extend
+// applies to every profile at render time. PUT echoes the saved
+// extend and re-applies the active profile.
+export interface ExtendConfig {
+  prepend: string[]
+  append: string[]
+  delete: string[]
 }

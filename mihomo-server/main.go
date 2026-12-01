@@ -642,7 +642,7 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.renderContent(raw, s.readOverrides(name))
+	out, err := s.renderContent(raw, s.readOverrides(name), s.loadExtend())
 	if err != nil {
 		return nil, fmt.Errorf("profile %s: %w", name, err)
 	}
@@ -651,7 +651,7 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 
 // renderContent injects the controller address/secret into a config
 // document and prepends any override rules.
-func (s *Server) renderContent(raw []byte, overrides []string) ([]byte, error) {
+func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig) ([]byte, error) {
 	doc, err := parseDoc(raw)
 	if err != nil {
 		return nil, err
@@ -660,17 +660,36 @@ func (s *Server) renderContent(raw []byte, overrides []string) ([]byte, error) {
 	mapSet(root, "external-controller", strNode(s.cfg.APIAddr))
 	mapSet(root, "secret", strNode(s.cfg.Secret))
 
-	if len(overrides) > 0 {
+	// Compose the final rule list: global extend prepend, per-profile
+	// override rules, the profile's own rules (minus the extend's
+	// delete list, exact string match), global extend append.
+	if len(overrides) > 0 || len(ext.Prepend) > 0 || len(ext.Append) > 0 || len(ext.Delete) > 0 {
 		rules := mapGet(root, "rules")
 		if rules == nil || rules.Kind != yaml.SequenceNode {
 			rules = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 			mapSet(root, "rules", rules)
 		}
-		nodes := make([]*yaml.Node, 0, len(overrides)+len(rules.Content))
+		del := make(map[string]bool, len(ext.Delete))
+		for _, d := range ext.Delete {
+			del[strings.TrimSpace(d)] = true
+		}
+		nodes := make([]*yaml.Node, 0, len(ext.Prepend)+len(overrides)+len(rules.Content)+len(ext.Append))
+		for _, r := range ext.Prepend {
+			nodes = append(nodes, strNode(r))
+		}
 		for _, r := range overrides {
 			nodes = append(nodes, strNode(r))
 		}
-		rules.Content = append(nodes, rules.Content...)
+		for _, rn := range rules.Content {
+			if del[strings.TrimSpace(rn.Value)] {
+				continue
+			}
+			nodes = append(nodes, rn)
+		}
+		for _, r := range ext.Append {
+			nodes = append(nodes, strNode(r))
+		}
+		rules.Content = nodes
 	}
 	return encodeDoc(doc)
 }
@@ -1487,7 +1506,7 @@ func (s *Server) handleKernelRollback(w http.ResponseWriter, r *http.Request) {
 // handleKernelRecover resets the running config to a minimal direct-only
 // one — the last-resort escape hatch when even the backup is bad.
 func (s *Server) handleKernelRecover(w http.ResponseWriter, r *http.Request) {
-	out, err := s.renderContent([]byte(minimalProfile), nil)
+	out, err := s.renderContent([]byte(minimalProfile), nil, ExtendConfig{})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -1778,6 +1797,95 @@ func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// --- global extend (Clash Verge style) ----------------------------------------
+
+// ExtendConfig is the global rules extend, in the shape Clash Verge
+// uses: prepend rules run before everything, append rules after
+// everything, and delete removes exact-matching rules from a
+// profile's own list. One global file applies to EVERY profile at
+// render time; the stored profiles are never modified.
+type ExtendConfig struct {
+	Prepend []string `yaml:"prepend" json:"prepend"`
+	Append  []string `yaml:"append" json:"append"`
+	Delete  []string `yaml:"delete" json:"delete"`
+}
+
+func (s *Server) extendPath() string {
+	return filepath.Join(s.cfg.DataDir, "extend.yaml")
+}
+
+// loadExtend reads the global extend file. A missing file is an empty
+// extend; a malformed one is logged and ignored so a bad edit cannot
+// take every profile's activation down with it.
+func (s *Server) loadExtend() ExtendConfig {
+	ext := ExtendConfig{Prepend: []string{}, Append: []string{}, Delete: []string{}}
+	b, err := os.ReadFile(s.extendPath())
+	if err != nil {
+		return ext
+	}
+	var parsed ExtendConfig
+	if err := yaml.Unmarshal(b, &parsed); err != nil {
+		log.Printf("extend: ignoring malformed %s: %v", s.extendPath(), err)
+		return ext
+	}
+	if parsed.Prepend != nil {
+		ext.Prepend = parsed.Prepend
+	}
+	if parsed.Append != nil {
+		ext.Append = parsed.Append
+	}
+	if parsed.Delete != nil {
+		ext.Delete = parsed.Delete
+	}
+	return ext
+}
+
+func cleanRules(in []string) []string {
+	out := []string{}
+	for _, r := range in {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (s *Server) handleGetExtend(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.loadExtend())
+}
+
+func (s *Server) handleSetExtend(w http.ResponseWriter, r *http.Request) {
+	var req ExtendConfig
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	ext := ExtendConfig{
+		Prepend: cleanRules(req.Prepend),
+		Append:  cleanRules(req.Append),
+		Delete:  cleanRules(req.Delete),
+	}
+	out, err := yaml.Marshal(ext)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := os.WriteFile(s.extendPath(), out, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Re-apply the active profile so the new rules are live at once
+	// (hot reload when possible). A validation failure is reported —
+	// the extend stays saved so the offending rule can be fixed.
+	if name := s.activeName(); name != "" {
+		if err := s.activateRendered(name, false, false); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, ext)
+}
+
 // --- TUN mode -----------------------------------------------------------------
 
 // tunStatus reports the dashboard's TunStatus shape from the ACTIVE
@@ -1897,7 +2005,7 @@ func (s *Server) handleTunUninstall(w http.ResponseWriter, r *http.Request) {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections", "extend"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -2251,6 +2359,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/control/tun", s.handleGetTun)
 	mux.HandleFunc("POST /api/control/tun", s.handleSetTun)
 	mux.HandleFunc("POST /api/control/tun/uninstall", s.handleTunUninstall)
+	mux.HandleFunc("GET /api/control/extend", s.handleGetExtend)
+	mux.HandleFunc("PUT /api/control/extend", s.handleSetExtend)
 
 	// config.js is how the dashboard learns the control token: serving
 	// it dynamically (instead of the static placeholder in the UI

@@ -10,6 +10,7 @@ import type {
   ProfileMeta,
   SystemProxyState,
   TunStatus,
+  ExtendConfig,
   ValidateResult,
   WebdavBackupResult,
   WebdavCredentials,
@@ -246,6 +247,13 @@ export function useControlApi() {
     getTun: () => client.get('tun').json<TunStatus>(),
     setTun: (body: { enabled: boolean; stack?: string }) =>
       client.post('tun', { json: body }).json<TunStatus>(),
+
+    // Global rules extend (capability-gated 'extend'). GET reads the
+    // saved { prepend, append, delete }; PUT saves it and re-applies
+    // the active profile, echoing the saved extend.
+    getExtend: () => client.get('extend').json<ExtendConfig>(),
+    setExtend: (body: ExtendConfig) =>
+      client.put('extend', { json: body }).json<ExtendConfig>(),
     // Remove the privileged helper service entirely (tears TUN down to the
     // sidecar first if active). Echoes the post-uninstall TunStatus.
     uninstallTun: () => client.post('tun/uninstall').json<TunStatus>(),

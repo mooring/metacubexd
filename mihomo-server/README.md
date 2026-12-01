@@ -90,9 +90,17 @@ from mxserver — no separate agent needed:
   gates every API call.
 - `GET /api/control/info` reports the features mxserver implements:
   `profiles`, `kernel-control`, `logs-sse`, `kernel-version`,
-  `geo-assets`, `runtime-config`, `tun`, `config-sections`.
+  `geo-assets`, `runtime-config`, `tun`, `config-sections`, `extend`.
   Unimplemented features (system proxy, WebDAV backup, the visual
   config editor) stay hidden in the UI.
+- Global rules extend (Clash Verge style): `GET/PUT
+  /api/control/extend` manages `<data>/extend.yaml`
+  (`{prepend, append, delete}`), applied to every profile when its
+  config is rendered — prepend rules first, then the profile's
+  per-profile override rules, then the profile's own rules minus
+  exact matches of the delete list, then append rules. Saving
+  re-applies the active profile. The dashboard gains an **Extend**
+  page (sidebar) with one editor per list.
 - Config edits in the dashboard are saved, not just hot-applied:
   `GET/PUT /api/control/config/section` reads/updates one top-level
   section of the active profile (map values merge like a mihomo

@@ -152,6 +152,8 @@ This repository is a **Bun monorepo**:
 - `packages/ui` — Nuxt dashboard and static hosted panel
 - `packages/agent` — shared profile, kernel, and control-API logic
 
+Shortcuts for the common flows live in the root `Makefile` — run `make help` to list them. In particular `make run` builds and starts the Go server in `mihomo-server/`, `make ui` builds this dashboard into it, and `make test` runs the package suites.
+
 Install dependencies, then choose the surface you are changing:
 
 ```shell

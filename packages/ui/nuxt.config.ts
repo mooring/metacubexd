@@ -152,21 +152,22 @@ export default defineNuxtConfig({
   // Fonts configuration - using Ubuntu font
   fonts: {
     // Self-hosted builds must not fetch at build time: the only family is
-    // Ubuntu, served from the local @fontsource/ubuntu package, and every
-    // network provider is disabled so unifont never calls out (a build on
-    // a network where Google Fonts is unreachable must still succeed).
+    // Ubuntu, resolved from the local @fontsource/ubuntu package via the
+    // npm provider (the fontsource provider would fetch api.fontsource.org
+    // on a cold cache). Every network provider is disabled so unifont never
+    // calls out: a build with no network access must still succeed.
     providers: {
       adobe: false,
       google: false,
       googleicons: false,
       bunny: false,
       fontshare: false,
-      npm: false,
+      fontsource: false,
     },
     families: [
       {
         name: 'Ubuntu',
-        provider: 'fontsource',
+        provider: 'npm',
         weights: [300, 400, 500, 700],
         styles: ['normal', 'italic'],
       },

@@ -24,7 +24,7 @@ job and it already does it well.
 ```
 mxserver/
   main.go            the whole server (stdlib + gopkg.in/yaml.v3)
-  mxserver-bin       compiled linux/amd64 binary (rebuild: go build -trimpath -o mxserver-bin .)
+  mxserver-bin       compiled linux/amd64 binary (rebuild: go build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .)
   bin/mihomo         mihomo v1.19.34 linux/amd64 (replace with your arch/version)
   ui/                prebuilt MetaCubeXD (gh-pages build)
   profiles/          your profile store (empty in git; profiles are never committed)

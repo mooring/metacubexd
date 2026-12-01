@@ -41,7 +41,7 @@ assets: ## Download runtime assets for the Go server (mihomo binary + prebuilt U
 	cd $(SERVER_DIR) && ./fetch-assets.sh
 
 server: ## Build the Go control server binary
-	cd $(SERVER_DIR) && CGO_ENABLED=0 $(GO) build -trimpath -o mxserver-bin .
+	cd $(SERVER_DIR) && CGO_ENABLED=0 $(GO) build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .
 
 run: server ## Build and run the Go server (fetches missing assets first)
 	@test -f $(SERVER_DIR)/bin/mihomo || $(MAKE) assets

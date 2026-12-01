@@ -1,0 +1,33 @@
+#!/sbin/openrc-run
+# mxserver — mihomo control server + MetaCubeXD UI (OpenRC / Alpine)
+#
+# Install: copy to /etc/init.d/mxserver (chmod 755), then
+#   rc-update add mxserver default
+#   rc-service mxserver start
+# `make install-server` does this automatically when OpenRC is detected.
+
+name="mxserver"
+description="mxserver (mihomo control server + MetaCubeXD UI)"
+directory="/var/lib/mihomo-server"
+command="/usr/local/bin/mxserver"
+command_args="-mihomo /usr/local/bin/mihomo -data /var/lib/mihomo-server/data -profiles /var/lib/mihomo-server/profiles -ui /var/lib/mihomo-server/ui"
+command_background="yes"
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/lib/mihomo-server/data/mxserver.log"
+error_log="/var/lib/mihomo-server/data/mxserver.log"
+
+depend() {
+	need net
+	after firewall
+}
+
+start_pre() {
+	# Tokens + listen address (CONTROL_TOKEN, CLASH_SECRET, MX_ADDR).
+	if [ -f /var/lib/mihomo-server/mxserver.env ]; then
+		set -a
+		. /var/lib/mihomo-server/mxserver.env
+		set +a
+	fi
+	checkpath --directory --mode 0755 \
+		/var/lib/mihomo-server/data /var/lib/mihomo-server/profiles
+}

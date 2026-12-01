@@ -14,7 +14,7 @@ BUN ?= bun
 GO  ?= go
 SERVER_DIR := mihomo-server
 
-.PHONY: help install dev build ui assets server run test check clean distclean
+.PHONY: help install dev build ui assets server run test check clean distclean install-server uninstall-server
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -47,6 +47,60 @@ run: server ## Build and run the Go server (fetches missing assets first)
 	@test -f $(SERVER_DIR)/bin/mihomo || $(MAKE) assets
 	@test -d $(SERVER_DIR)/ui || $(MAKE) assets
 	cd $(SERVER_DIR) && ./mxserver-bin -mihomo ./bin/mihomo
+
+# ------------------------------------------------------- system install
+
+PREFIX    ?= /usr/local
+STATE_DIR ?= /var/lib/mihomo-server
+DESTDIR   ?=
+
+install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bin, UI + geodata + state to $(STATE_DIR), init service)
+	@test -f $(SERVER_DIR)/bin/mihomo || $(MAKE) assets
+	$(MAKE) ui
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(STATE_DIR)/data $(DESTDIR)$(STATE_DIR)/profiles
+	install -m 0755 $(SERVER_DIR)/mxserver-bin $(DESTDIR)$(PREFIX)/bin/mxserver
+	install -m 0755 $(SERVER_DIR)/bin/mihomo $(DESTDIR)$(PREFIX)/bin/mihomo
+	rm -rf $(DESTDIR)$(STATE_DIR)/ui
+	cp -r $(SERVER_DIR)/ui $(DESTDIR)$(STATE_DIR)/ui
+	@for f in geoip.metadb geosite.dat; do \
+		dst=$(DESTDIR)$(STATE_DIR)/data/$$f; \
+		if [ -f "$$dst" ]; then echo "geo: keeping existing $$f"; \
+		elif [ -f $(SERVER_DIR)/data/$$f ]; then cp $(SERVER_DIR)/data/$$f "$$dst"; echo "geo: copied $$f from $(SERVER_DIR)/data"; \
+		else curl -fsSL "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/$$f" -o "$$dst" && echo "geo: downloaded $$f"; fi; \
+	done
+	@if [ ! -f $(DESTDIR)$(STATE_DIR)/mxserver.env ]; then \
+		umask 077; \
+		{ echo "MX_ADDR=:8081"; \
+		  echo "CONTROL_TOKEN=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
+		  echo "CLASH_SECRET=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"; \
+		} > $(DESTDIR)$(STATE_DIR)/mxserver.env; \
+		echo "env: created $(STATE_DIR)/mxserver.env (0600) - CLASH_SECRET in it is the dashboard password"; \
+	else echo "env: keeping existing $(STATE_DIR)/mxserver.env"; fi
+	@if [ -n "$(DESTDIR)" ]; then \
+		install -d $(DESTDIR)/etc/systemd/system $(DESTDIR)/etc/init.d; \
+		install -m 0644 $(SERVER_DIR)/mxserver.service $(DESTDIR)/etc/systemd/system/mxserver.service; \
+		install -m 0755 $(SERVER_DIR)/mxserver.openrc $(DESTDIR)/etc/init.d/mxserver; \
+		echo "service: staged systemd + OpenRC units under $(DESTDIR)/etc (DESTDIR set, nothing enabled)"; \
+	elif [ -d /run/systemd/system ]; then \
+		install -m 0644 $(SERVER_DIR)/mxserver.service /etc/systemd/system/mxserver.service; \
+		systemctl daemon-reload || true; \
+		echo "service: systemd unit installed - enable with: systemctl enable --now mxserver"; \
+	elif [ -x /sbin/openrc-run ]; then \
+		install -m 0755 $(SERVER_DIR)/mxserver.openrc /etc/init.d/mxserver; \
+		echo "service: OpenRC script installed - enable with: rc-update add mxserver default && rc-service mxserver start"; \
+	else \
+		echo "service: no systemd/OpenRC detected - unit files are in $(SERVER_DIR)/ (mxserver.service, mxserver.openrc)"; \
+	fi
+	@echo "installed: $(PREFIX)/bin/mxserver, $(PREFIX)/bin/mihomo, UI + state under $(STATE_DIR)"
+
+uninstall-server: ## Remove the system install (binaries, UI, service; keeps $(STATE_DIR) data, profiles and env)
+	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl disable --now mxserver 2>/dev/null || true; fi
+	@if [ -z "$(DESTDIR)" ] && [ -x /sbin/openrc-run ]; then rc-service mxserver stop 2>/dev/null || true; rc-update del mxserver default 2>/dev/null || true; fi
+	rm -f $(DESTDIR)$(PREFIX)/bin/mxserver $(DESTDIR)$(PREFIX)/bin/mihomo
+	rm -rf $(DESTDIR)$(STATE_DIR)/ui
+	rm -f $(DESTDIR)/etc/systemd/system/mxserver.service $(DESTDIR)/etc/init.d/mxserver
+	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+	@echo "removed binaries, UI and service files; kept $(STATE_DIR)/data, $(STATE_DIR)/profiles and mxserver.env"
 
 # ------------------------------------------------------------------ checks
 

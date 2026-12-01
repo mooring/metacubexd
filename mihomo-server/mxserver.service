@@ -5,9 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/mxserver
-EnvironmentFile=/opt/mxserver/mxserver.env
-ExecStart=/opt/mxserver/mxserver-bin -mihomo /opt/mxserver/bin/mihomo -data /opt/mxserver/data -profiles /opt/mxserver/profiles -ui /opt/mxserver/ui
+WorkingDirectory=/var/lib/mihomo-server
+EnvironmentFile=/var/lib/mihomo-server/mxserver.env
+ExecStart=/usr/local/bin/mxserver -mihomo /usr/local/bin/mihomo -data /var/lib/mihomo-server/data -profiles /var/lib/mihomo-server/profiles -ui /var/lib/mihomo-server/ui
 Restart=on-failure
 RestartSec=3
 

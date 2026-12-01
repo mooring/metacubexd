@@ -29,7 +29,8 @@ mxserver/
   ui/                prebuilt MetaCubeXD (gh-pages build)
   profiles/          your profile store (empty in git; profiles are never committed)
   data/              created at runtime: config.yaml, active.txt, mihomo.log, geo caches
-  mxserver.service   systemd unit
+  mxserver.service   systemd unit (installed layout, see below)
+  mxserver.openrc    OpenRC init script for Alpine (same layout)
 ```
 
 ## Run
@@ -147,16 +148,51 @@ from mxserver — no separate agent needed:
   and re-applied on startup. Switching back to the bundled version
   needs no download.
 
-## systemd
+## Install (system-wide)
+
+From the repo root, as root:
 
 ```sh
-sudo cp -r mxserver /opt/mxserver
-sudo cp /opt/mxserver/mxserver.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now mxserver
+make install          # Bun workspace deps (fresh clone only)
+make install-server   # build + install mxserver
 ```
 
-Put `CONTROL_TOKEN` / `CLASH_SECRET` in `/opt/mxserver/mxserver.env`
-(referenced by the unit, mode 600).
+`make install-server` installs:
+
+- binaries: `/usr/local/bin/mxserver` and `/usr/local/bin/mihomo`
+- state under `/var/lib/mihomo-server/`: `ui/` (dashboard built from
+  this tree), `data/` (seeded with `geoip.metadb` + `geosite.dat`),
+  `profiles/`, and `mxserver.env` — generated once with random
+  `CONTROL_TOKEN` / `CLASH_SECRET` and `MX_ADDR=:8081`, mode 600,
+  never overwritten on reinstall. The `CLASH_SECRET` in it is the
+  dashboard password.
+- the init service for the detected init system: systemd
+  (`/etc/systemd/system/mxserver.service`) or OpenRC on Alpine
+  (`/etc/init.d/mxserver`).
+
+Then enable it:
+
+```sh
+# systemd
+sudo systemctl enable --now mxserver
+# Alpine / OpenRC
+sudo rc-update add mxserver default && sudo rc-service mxserver start
+```
+
+Paths are overridable: `make install-server PREFIX=/usr
+STATE_DIR=/srv/mxserver`, and `DESTDIR=<dir>` stages the whole
+layout (both unit files included) without touching the init system.
+`make uninstall-server` removes the binaries, UI and service files
+but keeps `data/`, `profiles/` and `mxserver.env`.
+
+## systemd / OpenRC
+
+The unit files (`mxserver.service`, `mxserver.openrc`) assume the
+installed layout above: binaries in `/usr/local/bin`, state in
+`/var/lib/mihomo-server`, tokens in
+`/var/lib/mihomo-server/mxserver.env` (mode 600). To run a service
+by hand from a checkout instead, copy the unit, adjust the paths,
+and point `EnvironmentFile` / the env source at your own env file.
 
 ## Security notes
 

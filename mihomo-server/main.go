@@ -676,6 +676,26 @@ func (s *Server) routes() http.Handler {
 	return mux
 }
 
+// resolveUIDir returns the configured UI dir if it holds an index.html,
+// otherwise the ui/ directory next to the executable (so the binary can
+// be run from any working directory), otherwise the configured dir.
+func resolveUIDir(dir string) string {
+	if fileExists(filepath.Join(dir, "index.html")) {
+		abs, _ := filepath.Abs(dir)
+		return abs
+	}
+	if exe, err := os.Executable(); err == nil {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		if alt := filepath.Join(filepath.Dir(exe), "ui"); fileExists(filepath.Join(alt, "index.html")) {
+			return alt
+		}
+	}
+	abs, _ := filepath.Abs(dir)
+	return abs
+}
+
 func findMihomo(explicit, dataDir string) string {
 	candidates := []string{explicit, filepath.Join(dataDir, "mihomo"), "./mihomo"}
 	for _, c := range candidates {
@@ -721,6 +741,13 @@ func main() {
 			log.Fatalf("mkdir %s: %v", d, err)
 		}
 	}
+	cfg.UIDir = resolveUIDir(cfg.UIDir)
+	if fileExists(filepath.Join(cfg.UIDir, "index.html")) {
+		log.Printf("UI dir: %s", cfg.UIDir)
+	} else {
+		log.Printf("WARNING: no UI found at %s; the dashboard will 404 — run fetch-assets.sh, `make ui`, or pass -ui", cfg.UIDir)
+	}
+
 	cfg.MihomoBin = findMihomo(cfg.MihomoBin, cfg.DataDir)
 	if cfg.MihomoBin == "" || !fileExists(cfg.MihomoBin) {
 		log.Printf("WARNING: mihomo binary not found; kernel control disabled until -mihomo points at one")

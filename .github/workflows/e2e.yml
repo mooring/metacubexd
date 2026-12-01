@@ -28,28 +28,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
-
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          cache: pnpm
-          node-version: latest
+          bun-version: 1.4.4
+
 
       - name: install dependencies
-        run: pnpm install
+        run: bun install --frozen-lockfile
 
       - name: install playwright browsers
-        run: pnpm --filter @metacubexd/ui exec playwright install --with-deps chromium
+        run: cd packages/ui \&\& bunx playwright install --with-deps chromium
 
       - name: build with mock mode
-        run: pnpm --filter @metacubexd/ui build:mock
+        run: bun run --filter @metacubexd/ui build:mock
 
       - name: run e2e tests
-        run: pnpm --filter @metacubexd/ui test:e2e
+        run: bun run --filter @metacubexd/ui test:e2e
 
       - name: verify screenshot generation
         run: |
-          pnpm --filter @metacubexd/ui screenshot
+          bun run --filter @metacubexd/ui screenshot
           for viewport in pc mobile; do
             for page in overview proxies connections rules logs config; do
               test -s "$OUTPUT_DIR/$viewport/$page.png"
@@ -59,7 +57,7 @@ jobs:
           OUTPUT_DIR: ${{ runner.temp }}/metacubexd-screenshots
 
       - name: generate static release artifact
-        run: NUXT_APP_BASE_URL='./' pnpm --filter @metacubexd/ui generate
+        run: NUXT_APP_BASE_URL='./' bun run --filter @metacubexd/ui generate
 
       - name: verify static release at root and subdirectory
-        run: pnpm --filter @metacubexd/ui test:static
+        run: bun run --filter @metacubexd/ui test:static

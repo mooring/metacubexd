@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 // Screenshot generation script for CI
-// Usage: pnpm screenshot
+// Usage: bun run screenshot
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import { chromium } from 'playwright'

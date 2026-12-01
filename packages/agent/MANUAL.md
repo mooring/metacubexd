@@ -6,8 +6,8 @@ are intentionally excluded from `vitest` and CI, which use injected `fetch` and
 
 ## Prerequisites
 
-- Run the commands from the repository root after `pnpm install`.
-- Use the pnpm version declared by the root `packageManager` field.
+- Run the commands from the repository root after `bun install`.
+- Use the Bun version declared by the root `packageManager` field.
 - The commands use the `tsx` runner supplied by the desktop workspace to load
   the agent's TypeScript source exports.
 - Allow outbound HTTPS access to GitHub Releases for the kernel download.
@@ -33,7 +33,7 @@ are intentionally excluded from `vitest` and CI, which use injected `fetch` and
 This exercises both gzip and zip extraction paths, depending on the platform.
 
 ```bash
-pnpm --filter @metacubexd/desktop exec tsx --input-type=module -e "
+bun run --filter @metacubexd/agent exec tsx --input-type=module -e "
 import { fetchKernel, MIHOMO_VERSION } from '@metacubexd/agent'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,7 +62,7 @@ minimal config with `mihomo -t`, starts the kernel, observes its state, and then
 stops and disposes the supervisor.
 
 ```bash
-MIHOMO_BIN="/absolute/path/printed/by/step-1" pnpm --filter @metacubexd/desktop exec tsx --input-type=module -e "
+MIHOMO_BIN="/absolute/path/printed/by/step-1" bun run --filter @metacubexd/agent exec tsx --input-type=module -e "
 import { createSupervisor } from '@metacubexd/agent'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -113,7 +113,7 @@ the active config; validation and restart are separate supervisor/control-router
 operations.
 
 ```bash
-pnpm --filter @metacubexd/desktop exec tsx --input-type=module -e "
+bun run --filter @metacubexd/agent exec tsx --input-type=module -e "
 import { createProfileStore } from '@metacubexd/agent'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -168,7 +168,7 @@ Steps 2 and 3 clean up their own temporary directories. Step 1 intentionally
 keeps the downloaded kernel for the supervisor test. Remove it when finished:
 
 ```bash
-pnpm --filter @metacubexd/desktop exec tsx --input-type=module -e "
+bun run --filter @metacubexd/agent exec tsx --input-type=module -e "
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

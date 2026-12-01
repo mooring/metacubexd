@@ -49,18 +49,16 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
 
-      - uses: pnpm/action-setup@v6.1.1
-
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          cache: pnpm
-          node-version: latest
+          bun-version: 1.4.4
+
 
       - name: install dependencies
-        run: pnpm install
+        run: bun install --frozen-lockfile
 
       - name: build
-        run: NUXT_APP_BASE_URL='./' pnpm --filter @metacubexd/ui generate
+        run: NUXT_APP_BASE_URL='./' bun run --filter @metacubexd/ui generate
 
       - name: verify UI version matches release tag
         run: |
@@ -109,24 +107,22 @@ jobs:
         with:
           token: ${{ secrets.CI_TOKEN }}
 
-      - uses: pnpm/action-setup@v6.1.1
-
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          cache: pnpm
-          node-version: latest
+          bun-version: 1.4.4
+
 
       - name: install dependencies
-        run: pnpm install
+        run: bun install --frozen-lockfile
 
       - name: install playwright browsers
-        run: pnpm --filter @metacubexd/ui exec playwright install chromium
+        run: cd packages/ui \&\& bunx playwright install chromium
 
       - name: build with mock mode
-        run: pnpm --filter @metacubexd/ui build:mock
+        run: bun run --filter @metacubexd/ui build:mock
 
       - name: generate screenshots
-        run: pnpm --filter @metacubexd/ui screenshot
+        run: bun run --filter @metacubexd/ui screenshot
         env:
           OUTPUT_DIR: ${{ github.workspace }}/docs
 

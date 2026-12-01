@@ -16,7 +16,7 @@ between Mihomo's Clash API and metacubexd's Control API.
 
 ## Monorepo Map
 
-This is a pnpm 10 workspace with four workspaces:
+This is a Bun workspace:
 
 | Workspace        | Responsibility                                                                                            |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
@@ -93,24 +93,24 @@ Run commands from the repository root unless noted.
 ### Root scripts
 
 ```bash
-pnpm install       # install the workspace
-pnpm dev           # alias for dev:ui; pure-panel Nuxt development
-pnpm dev:ui        # Nuxt UI development server
-pnpm build:ui      # nuxt generate -> packages/ui/.output/public
-pnpm build         # alias for build:ui
-pnpm generate      # build:ui, then copy packages/ui/.output to root .output
-pnpm typecheck     # run workspace typecheck scripts
-pnpm lint          # runs available lint scripts; currently UI only and auto-fixes
+bun install        # install the workspace
+bun run dev        # alias for dev:ui; pure-panel Nuxt development
+bun run dev:ui     # Nuxt UI development server
+bun run build:ui   # nuxt generate -> packages/ui/.output/public
+bun run build      # alias for build:ui
+bun run generate   # build:ui, then copy packages/ui/.output to root .output
+bun run typecheck  # run workspace typecheck scripts
+bun run lint       # runs available lint scripts; currently UI only and auto-fixes
 ```
 
 ### Package checks
 
 ```bash
-pnpm --filter @metacubexd/ui test:unit
-pnpm --filter @metacubexd/ui test:e2e
-pnpm --filter @metacubexd/ui typecheck
-pnpm --filter @metacubexd/agent test
-pnpm --filter @metacubexd/agent typecheck
+bun run --filter @metacubexd/ui test:unit
+bun run --filter @metacubexd/ui test:e2e
+bun run --filter @metacubexd/ui typecheck
+bun run --filter @metacubexd/agent test
+bun run --filter @metacubexd/agent typecheck
 ```
 
 Prefer a targeted Vitest invocation while iterating, then run the owning
@@ -133,10 +133,10 @@ verified outside the deterministic test suite.
 - Keep Control API route and UI contract changes synchronized.
 - Route profile and kernel state changes through the agent/controller rather
   than mutating them from a view.
-- `pnpm lint` invokes ESLint with `--fix`; inspect resulting changes and do not
+- `bun run lint` invokes ESLint with `--fix`; inspect resulting changes and do not
   run it casually across unrelated work.
 - Do not hand-edit generated output: `.nuxt/`, `.nitro/`, `.output/`,
   `packages/ui/.output/`.
 - Do not edit `CHANGELOG.md`; release-please owns it.
-- Do not edit `pnpm-lock.yaml` manually; regenerate it through pnpm when a
+- Do not edit `bun.lock` manually; regenerate it with `bun install` when a
   dependency change is intentional.

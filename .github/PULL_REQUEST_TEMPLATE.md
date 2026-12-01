@@ -20,9 +20,9 @@ Closes #
 ## Checklist
 
 - [ ] I have read the [contributing guide](../CONTRIBUTING.md)
-- [ ] My code follows the project's code style (`pnpm lint` passes)
+- [ ] My code follows the project's code style (`bun run lint` passes)
 - [ ] I have added/updated tests where applicable
-- [ ] `pnpm typecheck` passes
+- [ ] `bun run typecheck` passes
 - [ ] I have updated documentation if behavior changed
 - [ ] I have tested on the relevant platform(s): <!-- e.g. macOS arm64, Windows x64 -->
 

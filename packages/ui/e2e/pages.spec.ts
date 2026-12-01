@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { BrowserContext, Page } from 'playwright'
 import type { Connection } from '../types'
 // Page-based e2e tests for metacubexd dashboard
-// Usage: pnpm test:e2e
+// Usage: bun run test:e2e
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -70,7 +70,7 @@ async function ensurePreviewBuild() {
   }
 
   console.log('Mock preview build not found. Building Nuxt app for e2e...')
-  await runCommand('pnpm', ['exec', 'nuxt', 'build'], {
+  await runCommand('bunx', ['nuxt', 'build'], {
     ...process.env,
     MOCK_MODE: 'true',
   })

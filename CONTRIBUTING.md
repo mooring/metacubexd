@@ -9,16 +9,16 @@ or pull request. Follow the [security policy](.github/SECURITY.md) instead.
 ## Prerequisites and setup
 
 - Node.js 24 (see [`.node-version`](.node-version))
-- Corepack with pnpm 10.34.1 (see the `packageManager` field in
+- Bun 1.4.4 (see the `packageManager` field in
   [`package.json`](package.json))
 - Platform tooling required by the package you are changing
 
 ```shell
 corepack enable
-pnpm install
+bun install
 ```
 
-This repository is a pnpm workspace with four main packages:
+This repository is a Bun workspace with three main packages:
 
 | Package          | Responsibility                                                |
 | ---------------- | ------------------------------------------------------------- |
@@ -36,9 +36,9 @@ Run commands from the repository root unless noted otherwise.
 
 | Scope   | Develop            | Build                |
 | ------- | ------------------ | -------------------- |
-| UI      | `pnpm dev`         | `pnpm build:ui`      |
+| UI      | `bun run dev`         | `bun run build:ui`      |
 
-`pnpm build` builds the UI.
+`bun run build` builds the UI.
 
 ## Tests and checks
 
@@ -46,26 +46,26 @@ Run the checks relevant to every package you changed. Before opening a pull
 request, also run the workspace-wide static checks when practical:
 
 ```shell
-pnpm typecheck
-pnpm lint
+bun run typecheck
+bun run lint
 ```
 
-`pnpm lint` currently runs the UI linter with `--fix`; inspect its changes
+`bun run lint` currently runs the UI linter with `--fix`; inspect its changes
 before staging them.
 
 Package tests are intentionally explicit:
 
 ```shell
-pnpm --filter @metacubexd/ui test:unit
-pnpm --filter @metacubexd/ui test:e2e
-pnpm --filter @metacubexd/config-editor test
-pnpm --filter @metacubexd/agent test
+bun run --filter @metacubexd/ui test:unit
+bun run --filter @metacubexd/ui test:e2e
+bun run --filter @metacubexd/config-editor test
+bun run --filter @metacubexd/agent test
 ```
 
 UI end-to-end tests require Playwright's Chromium binary:
 
 ```shell
-pnpm --filter @metacubexd/ui exec playwright install chromium
+cd packages/ui && bunx playwright install chromium
 ```
 
 If a check is not applicable or cannot run on your platform, state that clearly
@@ -84,7 +84,7 @@ in the pull request. Do not imply that unrun checks passed.
 Markdown files can be checked with the repository's Prettier installation:
 
 ```shell
-pnpm exec prettier --check README.md CONTRIBUTING.md .github/SECURITY.md
+bunx prettier --check README.md CONTRIBUTING.md .github/SECURITY.md
 ```
 
 ## Commits and pull requests
@@ -92,7 +92,7 @@ pnpm exec prettier --check README.md CONTRIBUTING.md .github/SECURITY.md
 Use focused [Conventional Commits](https://www.conventionalcommits.org/) such
 as `fix(ui): quote Windows proxy paths` or
 `docs: clarify server authentication`. Avoid committing generated build output.
-Only change `pnpm-lock.yaml` when dependencies or their resolution changed.
+Only change `bun.lock` when dependencies or their resolution changed.
 
 Every pull request should include:
 

@@ -147,7 +147,7 @@ external-controller-cors:
 
 ## 🛠️ Development
 
-This repository is a **pnpm 10 monorepo**:
+This repository is a **Bun monorepo**:
 
 - `packages/ui` — Nuxt dashboard and static hosted panel
 - `packages/agent` — shared profile, kernel, and control-API logic
@@ -155,19 +155,19 @@ This repository is a **pnpm 10 monorepo**:
 Install dependencies, then choose the surface you are changing:
 
 ```shell
-pnpm install
+bun install
 
-pnpm dev          # UI only; connect it to an existing mihomo
+bun run dev      # UI only; connect it to an existing mihomo
 ```
 
 Build boundaries are intentionally explicit:
 
 ```shell
-pnpm build:ui       # static hosted-panel output: packages/ui/.output/public
-pnpm build          # build:ui
+bun run build:ui   # static hosted-panel output: packages/ui/.output/public
+bun run build      # build:ui
 
-pnpm typecheck      # all workspace typechecks
-pnpm lint           # workspace lint scripts
+bun run typecheck  # all workspace typechecks
+bun run lint       # workspace lint scripts
 ```
 
 ## 📚 Project documentation

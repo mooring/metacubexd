@@ -328,7 +328,59 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 	return encodeDoc(doc)
 }
 
+// Geodata files mihomo needs in its data dir for GEOIP/GEOSITE rules.
+// mihomo downloads them itself from GitHub, which is unreachable from
+// some networks (activation then fails at `mihomo -t` with "Can't find
+// MMDB, start download"). Fetch missing ones from the jsDelivr mirror
+// of the official meta-rules-dat release branch instead. Best-effort:
+// failures are logged and validation proceeds, so mihomo's own
+// downloader remains the fallback.
+var geodataFiles = []string{"geoip.metadb", "geosite.dat"}
+
+func (s *Server) ensureGeodata() {
+	for _, name := range geodataFiles {
+		dst := filepath.Join(s.cfg.DataDir, name)
+		if fileExists(dst) {
+			continue
+		}
+		url := "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/" + name
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			cancel()
+			continue
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			log.Printf("geodata: download %s: %v (mihomo will try on its own)", name, err)
+			cancel()
+			continue
+		}
+		func() {
+			defer resp.Body.Close()
+			defer cancel()
+			if resp.StatusCode != http.StatusOK {
+				log.Printf("geodata: download %s: HTTP %s (mihomo will try on its own)", name, resp.Status)
+				return
+			}
+			tmp := dst + ".tmp"
+			f, err := os.Create(tmp)
+			if err != nil {
+				return
+			}
+			_, copyErr := io.Copy(f, resp.Body)
+			closeErr := f.Close()
+			if copyErr == nil && closeErr == nil && os.Rename(tmp, dst) == nil {
+				log.Printf("geodata: downloaded %s from mirror", name)
+				return
+			}
+			os.Remove(tmp)
+		}()
+	}
+}
+
 func (s *Server) activate(name string) error {
+	s.ensureGeodata()
 	out, err := s.buildConfig(name)
 	if err != nil {
 		return err

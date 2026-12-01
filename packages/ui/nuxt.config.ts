@@ -150,12 +150,14 @@ export default defineNuxtConfig({
   },
 
   // Fonts configuration - using Ubuntu font
+  // The Ubuntu family is vendored as hand-written @font-face rules in
+  // assets/css/main.css (files in assets/fonts/ubuntu/), so the fonts
+  // module has nothing to resolve. Every provider that could touch the
+  // network or a package lookup is disabled: unifont initializes all
+  // registered providers on the first font resolution (even for
+  // unrelated CSS such as monaco's codicon), and a cold build with no
+  // network access must still succeed.
   fonts: {
-    // Self-hosted builds must not fetch at build time: the only family is
-    // Ubuntu, resolved from the local @fontsource/ubuntu package via the
-    // npm provider (the fontsource provider would fetch api.fontsource.org
-    // on a cold cache). Every network provider is disabled so unifont never
-    // calls out: a build with no network access must still succeed.
     providers: {
       adobe: false,
       google: false,
@@ -163,19 +165,7 @@ export default defineNuxtConfig({
       bunny: false,
       fontshare: false,
       fontsource: false,
-    },
-    families: [
-      {
-        name: 'Ubuntu',
-        provider: 'npm',
-        weights: [300, 400, 500, 700],
-        styles: ['normal', 'italic'],
-      },
-    ],
-    defaults: {
-      weights: [400, 700],
-      styles: ['normal'],
-      subsets: ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext'],
+      npm: false,
     },
   },
 

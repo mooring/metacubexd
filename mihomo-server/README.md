@@ -98,7 +98,16 @@ from mxserver — no separate agent needed:
   section of the active profile (`value: null` deletes it). The
   config page's PATCH-then-persist flow sends `restart: false` (the
   change is already live); a plain PUT re-activates the profile with
-  one kernel restart. `GET/POST /api/control/tun` does the same for
+  one kernel restart. Saved sections are re-rendered into the running
+  config on every kernel start, so a restart restores them.
+- The kernel supervisor does not fake success: `Start` waits until
+  the kernel actually answers its API and fails with the kernel log
+  tail otherwise (e.g. the port is held). At boot, a mihomo orphaned
+  by a previous mxserver that was killed without its shutdown hook
+  (SIGKILL/OOM) is detected by it answering with our secret and is
+  killed, so the dashboard never reads a stale kernel's proxies
+  while another profile shows active. A listener with a different
+  secret is a foreign mihomo — left alone, with a logged warning. `GET/POST /api/control/tun` does the same for
   the TUN toggle — it writes the `tun:` block into the active profile
   and restarts the kernel (mxserver has no privileged helper; the
   kernel runs with the server's own privileges).

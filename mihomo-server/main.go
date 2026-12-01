@@ -25,6 +25,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -150,10 +151,13 @@ func encodeDoc(doc *yaml.Node) ([]byte, error) {
 type Kernel struct {
 	mu        sync.Mutex
 	cmd       *exec.Cmd
+	done      chan struct{} // closed when the current cmd exits
 	bin       string
 	dataDir   string
 	cfgPath   string
 	logPath   string
+	apiAddr   string
+	secret    string
 	startedAt time.Time
 	lastExit  *int
 	lastErr   string
@@ -187,43 +191,158 @@ func (k *Kernel) SetBin(path string) {
 	k.bin = path
 }
 
+// apiBase turns a listen address into the base URL of mihomo's API
+// on this host (wildcard binds are reached via loopback).
+func apiBase(addr string) string {
+	host := addr
+	if strings.HasPrefix(host, "0.0.0.0") {
+		host = "127.0.0.1" + strings.TrimPrefix(host, "0.0.0.0")
+	}
+	if strings.HasPrefix(host, "[::]") {
+		host = "[::1]" + strings.TrimPrefix(host, "[::]")
+	}
+	return "http://" + host
+}
+
+// apiAlive reports whether a mihomo API answers /version with this
+// secret — i.e. a kernel WE manage (ours or an orphaned one started
+// with the same secret) is the one listening.
+func apiAlive(base, secret string) bool {
+	req, err := http.NewRequest(http.MethodGet, base+"/version", nil)
+	if err != nil {
+		return false
+	}
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, resp.Body) //nolint:errcheck
+	return resp.StatusCode == http.StatusOK
+}
+
+// apiAnswers reports whether anything HTTP answers on the API base at
+// all (used to spot a foreign mihomo holding the port with another
+// secret: it answers, but 401s).
+func apiAnswers(base string) bool {
+	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	resp, err := client.Get(base + "/version")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, resp.Body) //nolint:errcheck
+	return true
+}
+
+// logTail returns the last few kernel log lines, for error messages:
+// when a kernel dies at startup (port in use, bad config) the log is
+// the only place the reason exists.
+func (k *Kernel) logTail() string {
+	b, err := os.ReadFile(k.logPath)
+	if err != nil || len(b) == 0 {
+		return "no kernel log"
+	}
+	if len(b) > 1200 {
+		b = b[len(b)-1200:]
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) > 4 {
+		lines = lines[len(lines)-4:]
+	}
+	return strings.Join(lines, " | ")
+}
+
 func (k *Kernel) Start() error {
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	if ok, _ := k.runningLocked(); ok {
+		k.mu.Unlock()
 		return nil
 	}
 	if _, err := os.Stat(k.cfgPath); err != nil {
+		k.mu.Unlock()
 		return fmt.Errorf("no active config (%s): activate a profile first", k.cfgPath)
 	}
 	lf, err := os.OpenFile(k.logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
+		k.mu.Unlock()
 		return err
 	}
 	cmd := exec.Command(k.bin, "-d", k.dataDir, "-f", k.cfgPath)
 	cmd.Stdout = lf
 	cmd.Stderr = lf
 	if err := cmd.Start(); err != nil {
-		lf.Close()
+		lf.Close() //nolint:errcheck
+		k.mu.Unlock()
 		return err
 	}
+	done := make(chan struct{})
 	k.cmd = cmd
+	k.done = done
 	k.startedAt = time.Now()
+	k.mu.Unlock()
 	go func() {
 		err := cmd.Wait()
-		lf.Close()
+		lf.Close() //nolint:errcheck
+		k.mu.Lock()
 		if err != nil {
-			k.mu.Lock()
 			if ee, ok := err.(*exec.ExitError); ok {
 				code := ee.ExitCode()
 				k.lastExit = &code
 			}
 			k.lastErr = err.Error()
-			k.mu.Unlock()
 		}
+		k.mu.Unlock()
+		close(done)
 	}()
 	log.Printf("kernel started (pid %d)", cmd.Process.Pid)
+	// A spawned process is not a running kernel: it can die instantly
+	// (the API port is held by an orphaned mihomo, the config is bad)
+	// while the spawn itself succeeded. Wait until OUR kernel answers
+	// before reporting success — otherwise activation claims success
+	// and the dashboard keeps reading the old kernel's proxies.
+	if err := k.waitReady(done); err != nil {
+		k.mu.Lock()
+		if k.cmd == cmd {
+			k.cmd = nil
+			k.lastErr = err.Error()
+		}
+		k.mu.Unlock()
+		cmd.Process.Kill() //nolint:errcheck
+		return err
+	}
 	return nil
+}
+
+// waitReady polls until the kernel answers its API, the process
+// exits, or 15s pass. A short grace after the first answer guards
+// against crediting an orphan's answer to a child that is about to
+// die on the bind.
+func (k *Kernel) waitReady(done chan struct{}) error {
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		select {
+		case <-done:
+			return fmt.Errorf("kernel exited during startup — %s", k.logTail())
+		default:
+		}
+		if apiAlive(apiBase(k.apiAddr), k.secret) {
+			select {
+			case <-done:
+				return fmt.Errorf("kernel exited during startup — %s", k.logTail())
+			case <-time.After(300 * time.Millisecond):
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("kernel did not answer on %s within 15s — %s", k.apiAddr, k.logTail())
+		}
+		time.Sleep(120 * time.Millisecond)
+	}
 }
 
 func (k *Kernel) Stop() error {
@@ -261,16 +380,13 @@ func (k *Kernel) Reload(apiAddr, secret string) bool {
 	if ok, _ := k.Status(); !ok {
 		return false
 	}
-	host := apiAddr
-	if strings.HasPrefix(host, "0.0.0.0") {
-		host = "127.0.0.1" + strings.TrimPrefix(host, "0.0.0.0")
-	}
+	host := apiBase(apiAddr)
 	abs, err := filepath.Abs(k.cfgPath)
 	if err != nil {
 		return false
 	}
 	body, _ := json.Marshal(map[string]string{"path": abs})
-	req, err := http.NewRequest(http.MethodPut, "http://"+host+"/configs", bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPut, host+"/configs", bytes.NewReader(body))
 	if err != nil {
 		return false
 	}
@@ -677,6 +793,136 @@ func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool
 		return nil
 	}
 	return s.kernel.Start()
+}
+
+// renderActive re-renders data/config.yaml from the active profile.
+// Section saves with restart:false only touch the stored profile, so
+// without this a kernel (re)start would boot the stale config left by
+// the last activation and the dashboard would read the old values
+// back. Best-effort: on any failure the existing config is kept, so a
+// profile that no longer validates cannot brick the running setup.
+// The .bak rollback copy is NOT rotated here — activation owns it.
+func (s *Server) renderActive() {
+	name := s.activeName()
+	if name == "" {
+		return
+	}
+	s.ensureGeodata(false)
+	out, err := s.buildConfig(name)
+	if err != nil {
+		log.Printf("render: %v", err)
+		return
+	}
+	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
+	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+		log.Printf("render: %v", err)
+		return
+	}
+	if err := s.validateConfigFile(tmp); err != nil {
+		os.Remove(tmp) //nolint:errcheck
+		log.Printf("render: active profile %q no longer validates, keeping previous config: %v", name, err)
+		return
+	}
+	if err := os.Rename(tmp, s.kernel.cfgPath); err != nil {
+		log.Printf("render: %v", err)
+	}
+}
+
+// reclaimOrphan handles a mihomo left behind by a previous mxserver
+// that was killed without its shutdown hook (SIGKILL, OOM, kill -9):
+// the orphan keeps serving its old profile on the API port while the
+// new instance manages a child that cannot bind — the dashboard then
+// shows one active profile and another profile's proxies. An orphan
+// is identified by answering /version with OUR secret; it is killed
+// so autostart can bind a fresh kernel. A listener answering with a
+// DIFFERENT secret is a foreign mihomo: left alone, with a warning.
+func (s *Server) reclaimOrphan() {
+	base := apiBase(s.cfg.APIAddr)
+	if !apiAlive(base, s.cfg.Secret) {
+		if apiAnswers(base) {
+			log.Printf("warning: another mihomo answers on %s with a different secret — mxserver cannot manage it; stop it or change -api-addr", s.cfg.APIAddr)
+		}
+		return
+	}
+	_, portStr, err := net.SplitHostPort(s.cfg.APIAddr)
+	if err != nil {
+		return
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return
+	}
+	pid := pidListeningOn(port)
+	if pid <= 0 {
+		log.Printf("warning: an orphaned mihomo holds %s but its pid was not found; kernel start may fail", s.cfg.APIAddr)
+		return
+	}
+	log.Printf("reclaiming %s: killing orphaned mihomo (pid %d) from a previous mxserver run", s.cfg.APIAddr, pid)
+	syscall.Kill(pid, syscall.SIGTERM) //nolint:errcheck
+	for i := 0; i < 25 && apiAlive(base, s.cfg.Secret); i++ {
+		time.Sleep(120 * time.Millisecond)
+	}
+	if apiAlive(base, s.cfg.Secret) {
+		syscall.Kill(pid, syscall.SIGKILL) //nolint:errcheck
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+// pidListeningOn finds the pid listening on a TCP port via /proc
+// (Linux). Returns 0 when it cannot be determined.
+func pidListeningOn(port int) int {
+	inodes := map[string]bool{}
+	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 10 || fields[3] != "0A" {
+				continue
+			}
+			parts := strings.Split(fields[1], ":")
+			if len(parts) != 2 {
+				continue
+			}
+			p, err := strconv.ParseInt(parts[1], 16, 32)
+			if err != nil || int(p) != port {
+				continue
+			}
+			inodes[fields[9]] = true
+		}
+	}
+	if len(inodes) == 0 {
+		return 0
+	}
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0
+	}
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 0 {
+			continue
+		}
+		fds, err := os.ReadDir(filepath.Join("/proc", e.Name(), "fd"))
+		if err != nil {
+			continue
+		}
+		for _, fd := range fds {
+			target, err := os.Readlink(filepath.Join("/proc", e.Name(), "fd", fd.Name()))
+			if err != nil {
+				continue
+			}
+			if strings.HasPrefix(target, "socket:[") {
+				inode := strings.TrimSuffix(strings.TrimPrefix(target, "socket:["), "]")
+				if inodes[inode] {
+					return pid
+				}
+			}
+		}
+	}
+	return 0
 }
 
 // --- handlers ---------------------------------------------------------------
@@ -1198,10 +1444,12 @@ func (s *Server) handleKernel(action string) http.HandlerFunc {
 		var err error
 		switch action {
 		case "start":
+			s.renderActive()
 			err = s.kernel.Start()
 		case "stop":
 			err = s.kernel.Stop()
 		case "restart":
+			s.renderActive()
 			err = s.kernel.Restart()
 		}
 		if err != nil {
@@ -1520,6 +1768,7 @@ func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
 	s.applyKernelBin(target, req.Version)
 	os.WriteFile(s.kernelChoicePath(), []byte(req.Version+"\n"), 0o644) //nolint:errcheck
 	if running {
+		s.renderActive()
 		if err := s.kernel.Start(); err != nil {
 			writeErr(w, http.StatusInternalServerError, fmt.Errorf("switched to %s but the kernel failed to start: %w", req.Version, err))
 			return
@@ -2086,6 +2335,8 @@ func main() {
 			dataDir: cfg.DataDir,
 			cfgPath: filepath.Join(cfg.DataDir, "config.yaml"),
 			logPath: filepath.Join(cfg.DataDir, "mihomo.log"),
+			apiAddr: cfg.APIAddr,
+			secret:  cfg.Secret,
 		},
 	}
 	if cfg.MihomoBin != "" {
@@ -2105,6 +2356,8 @@ func main() {
 		}
 	}
 
+	srv.reclaimOrphan()
+	srv.renderActive()
 	if cfg.Autostart && cfg.MihomoBin != "" && fileExists(srv.kernel.cfgPath) {
 		if err := srv.kernel.Start(); err != nil {
 			log.Printf("autostart: %v", err)

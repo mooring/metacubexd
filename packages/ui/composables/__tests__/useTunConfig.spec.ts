@@ -1,5 +1,6 @@
 // packages/ui/composables/__tests__/useTunConfig.spec.ts
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import {
   normalizeTunStack,
@@ -16,7 +17,7 @@ vi.mock('vue-sonner', () => ({ toast }))
 
 // useTun is the desktop control composable wired in B4-T1. Stub it so we can
 // drive `available` / `status` and assert enable/disable are called.
-let available = true
+const available = ref(true)
 const status = ref<{
   enabled: boolean
   mode: 'sidecar' | 'tun'
@@ -31,7 +32,7 @@ const tun = {
 }
 vi.mock('../useTun', () => ({
   useTun: () => ({
-    available: computed(() => available),
+    available: computed(() => available.value),
     status,
     busy,
     load: tun.load,
@@ -55,7 +56,7 @@ vi.mock('../useProfileStatus', () => ({
 describe('composables/useTunConfig', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    available = true
+    available.value = true
     status.value = { enabled: false, mode: 'sidecar' }
     busy.value = false
     profileReady.value = true
@@ -68,7 +69,7 @@ describe('composables/useTunConfig', () => {
   })
 
   it('desktopMode is false on a plain remote backend (capability absent)', () => {
-    available = false
+    available.value = false
     const c = useTunConfig({ patch: vi.fn() })
     expect(c.desktopMode.value).toBe(false)
   })
@@ -154,6 +155,16 @@ describe('composables/useTunConfig', () => {
     expect(tun.load).toHaveBeenCalledOnce()
   })
 
+  it('desktop: init() during the info probe loads once the capability appears', async () => {
+    available.value = false
+    const c = useTunConfig({ patch: vi.fn() })
+    c.init()
+    expect(tun.load).not.toHaveBeenCalled()
+    available.value = true
+    await nextTick()
+    expect(tun.load).toHaveBeenCalledOnce()
+  })
+
   // --- ENABLE GATE: no base profile -> nothing to inject the tun block into ---
 
   it('desktop: needsProfile is true once the probe settles with zero base profiles', () => {
@@ -191,7 +202,7 @@ describe('composables/useTunConfig', () => {
   })
 
   it('remote: never gates on a profile (no agent profiles concept)', () => {
-    available = false
+    available.value = false
     profileReady.value = true
     profileHasBase.value = false
     const c = useTunConfig({ patch: vi.fn() })
@@ -201,7 +212,7 @@ describe('composables/useTunConfig', () => {
   // --- REMOTE BACKEND (capability absent): keep the Clash-API PATCH path ---
 
   it('remote: toggling routes through the Clash-API patch — NOT useTun', async () => {
-    available = false
+    available.value = false
     const patch = vi.fn()
     const c = useTunConfig({ patch })
     await c.onToggle(true, 'gVisor')
@@ -211,7 +222,7 @@ describe('composables/useTunConfig', () => {
   })
 
   it('remote: changing the stack routes through the Clash-API patch', async () => {
-    available = false
+    available.value = false
     const patch = vi.fn()
     const c = useTunConfig({ patch })
     await c.onStackChange('Mips')
@@ -220,14 +231,14 @@ describe('composables/useTunConfig', () => {
   })
 
   it('remote: a saved stack change resolves true without a toast', async () => {
-    available = false
+    available.value = false
     const c = useTunConfig({ patch: vi.fn().mockResolvedValue(undefined) })
     await expect(c.onStackChange('gVisor')).resolves.toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('remote: a refused stack change surfaces the error and resolves false', async () => {
-    available = false
+    available.value = false
     const patch = vi.fn().mockRejectedValue(new Error('invalid tun stack'))
     const c = useTunConfig({ patch })
     await expect(c.onStackChange('Mips')).resolves.toBe(false)
@@ -237,7 +248,7 @@ describe('composables/useTunConfig', () => {
   })
 
   it('remote: a refused toggle surfaces the error and resolves false', async () => {
-    available = false
+    available.value = false
     const patch = vi.fn().mockRejectedValue(new Error('Bad Request'))
     const c = useTunConfig({ patch })
     await expect(c.onToggle(true, 'gVisor')).resolves.toBe(false)
@@ -247,7 +258,7 @@ describe('composables/useTunConfig', () => {
   })
 
   it('remote: never shows the recover-network/uninstall buttons or the install note', () => {
-    available = false
+    available.value = false
     const c = useTunConfig({ patch: vi.fn() })
     expect(c.showRecoverButton.value).toBe(false)
     expect(c.showInstallNote.value).toBe(false)
@@ -255,7 +266,7 @@ describe('composables/useTunConfig', () => {
   })
 
   it('remote: init() does not load tun status (no agent)', () => {
-    available = false
+    available.value = false
     const c = useTunConfig({ patch: vi.fn() })
     c.init()
     expect(tun.load).not.toHaveBeenCalled()

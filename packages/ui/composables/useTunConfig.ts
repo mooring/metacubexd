@@ -91,8 +91,27 @@ export function useTunConfig(options: TunConfigOptions) {
 
   // Probe the current TUN status once (desktop only — there is no agent on a
   // plain remote backend). Failures surface via toast inside useTun.
+  let loadRequested = false
+  const loadOnce = () => {
+    if (loadRequested) return
+    loadRequested = true
+    void tun.load()
+  }
   const init = () => {
-    if (desktopMode.value) void tun.load()
+    if (desktopMode.value) {
+      loadOnce()
+      return
+    }
+    // Hard-reload race: the /api/control/info probe may still be in
+    // flight when the page mounts, so the 'tun' capability is not
+    // visible yet and the load would be skipped for good — the toggle
+    // then shows the default sidecar state even though a TUN config
+    // was saved. Load as soon as the capability appears.
+    const stop = watch(desktopMode, (isDesktop) => {
+      if (!isDesktop) return
+      stop()
+      loadOnce()
+    })
   }
 
   // Remote PATCH; a refused change surfaces via toast and resolves false so

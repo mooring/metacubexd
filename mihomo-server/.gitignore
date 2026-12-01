@@ -1,0 +1,8 @@
+/mxserver-bin
+/bin/
+/ui/
+/data/
+/profiles/*.yaml
+/profiles/*.yml
+/profiles/*.rules
+*.env

@@ -1,0 +1,112 @@
+# mxserver — your own MetaCubeXD-style server, in Go
+
+A single Go binary that gives you the "MetaCubeXD server" feature set on a
+headless Linux box, without the TypeScript project:
+
+- supervises the official **mihomo** binary as a child process (sidecar)
+- serves the **prebuilt MetaCubeXD web UI** (static files, no TS toolchain)
+- adds the control layer mihomo's API doesn't have:
+  - **profile store** — create / upload / delete named profiles
+  - **profile switching** — activate = render config, validate with
+    `mihomo -t`, hot-reload the running kernel (restart as fallback),
+    roll back on an invalid config
+  - **subscription import** by URL (fetched with a `clash.meta` UA)
+  - **append rules** — per-profile override rules stored as plain text and
+    prepended at activation, so they survive subscription refreshes;
+    appending to the active profile re-activates it automatically
+
+The browser keeps talking to mihomo's own API (`external-controller`) for
+node selection, connections, live rules and logs — that's the dashboard's
+job and it already does it well.
+
+## Layout
+
+```
+mxserver/
+  main.go            the whole server (stdlib + gopkg.in/yaml.v3)
+  mxserver-bin       compiled linux/amd64 binary (rebuild: go build -trimpath -o mxserver-bin .)
+  bin/mihomo         mihomo v1.19.34 linux/amd64 (replace with your arch/version)
+  ui/                prebuilt MetaCubeXD (gh-pages build)
+  profiles/          your profile store (empty in git; profiles are never committed)
+  data/              created at runtime: config.yaml, active.txt, mihomo.log, geo caches
+  mxserver.service   systemd unit
+  Dockerfile
+```
+
+## Run
+
+```sh
+cd mxserver
+CONTROL_TOKEN=$(openssl rand -hex 24) CLASH_SECRET=$(openssl rand -hex 24) \
+  ./mxserver-bin -mihomo ./bin/mihomo
+```
+
+- UI + control API: `http://<host>:8080/`
+- In the dashboard's connect form, point it at `http://<host>:9090` with the
+  `CLASH_SECRET` as the secret. mxserver injects that secret (and the
+  controller address) into every activated config, overriding whatever the
+  profile file itself says.
+- If the tokens are not set in the environment, mxserver generates them and
+  prints them once in its startup log.
+- First activation downloads the GeoIP database into `data/` (the kernel
+  does this itself); on restricted networks, drop a `geoip.metadb` there
+  manually.
+
+Flags: `-addr :8080`, `-data ./data`, `-profiles ./profiles`, `-ui ./ui`,
+`-mihomo <path>`, `-api-addr 0.0.0.0:9090`, `-validate=true`,
+`-autostart=true`. Every flag has an env equivalent (`MX_ADDR`, `MX_DATA`,
+`MX_PROFILES`, `MX_UI`, `MIHOMO_BIN`, `CLASH_API_ADDR`).
+
+## Control API
+
+All endpoints except health need `Authorization: Bearer <CONTROL_TOKEN>`.
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `/api/control/health` | no auth |
+| GET | `/api/control/status` | kernel pid, active profile |
+| GET | `/api/control/profiles` | list |
+| PUT | `/api/control/profiles/{name}` | raw YAML body; stored as-is |
+| DELETE | `/api/control/profiles/{name}` | refuses to delete the active one |
+| POST | `/api/control/profiles/import-url` | `{"name": "...", "url": "https://..."}` |
+| POST | `/api/control/profiles/{name}/activate` | validate + hot-reload |
+| GET | `/api/control/profiles/{name}/rules` | current override rules |
+| PUT | `/api/control/profiles/{name}/rules` | `{"rules": ["...", "..."]}` replace all |
+| POST | `/api/control/profiles/{name}/rules` | `{"rule": "DOMAIN-SUFFIX,x.com,DIRECT"}` append |
+| POST | `/api/control/kernel/start\|stop\|restart` | |
+
+Appending/replacing rules on the **active** profile re-activates it, so the
+change is live in the kernel within a second (verified: the rule shows up in
+mihomo's `GET /rules`).
+
+## systemd
+
+```sh
+sudo cp -r mxserver /opt/mxserver
+sudo cp /opt/mxserver/mxserver.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now mxserver
+```
+
+Put `CONTROL_TOKEN` / `CLASH_SECRET` in `/opt/mxserver/mxserver.env`
+(referenced by the unit, mode 600).
+
+## Docker
+
+`docker build -t mxserver . && docker run -d --name mxserver -p 8080:8080 -p 9090:9090 -p 7890:7890 -p 7891:7891 -e CONTROL_TOKEN=... -e CLASH_SECRET=... -v mxdata:/app/data -v mxprofiles:/app/profiles mxserver`
+
+## Security notes
+
+- Trusted LAN only, or put a TLS reverse proxy in front. The UI itself is
+  served unauthenticated (it holds no secrets); the control API requires
+  the token and the mihomo API requires the secret.
+- Don't expose 8080/9090 to the public internet as-is.
+
+## Known limits (v1)
+
+- One kernel, one active profile at a time (same model as MetaCubeXD).
+- Subscription import goes out directly from the server — a subscription
+  behind a Cloudflare bot wall will fail from a datacenter IP, same as
+  everywhere else. Upload those profiles as files instead (PUT endpoint).
+- Activation re-renders the config through a YAML round-trip: comments in
+  the *generated* `data/config.yaml` are lost. Your stored profile files
+  are never rewritten.

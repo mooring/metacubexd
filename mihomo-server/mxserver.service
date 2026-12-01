@@ -1,0 +1,15 @@
+[Unit]
+Description=mxserver (mihomo control server + MetaCubeXD UI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mxserver
+EnvironmentFile=/opt/mxserver/mxserver.env
+ExecStart=/opt/mxserver/mxserver-bin -mihomo /opt/mxserver/bin/mihomo -data /opt/mxserver/data -profiles /opt/mxserver/profiles -ui /opt/mxserver/ui
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

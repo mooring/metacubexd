@@ -1,0 +1,773 @@
+// mxserver: a small Go control server for mihomo.
+//
+// It supervises a mihomo binary (sidecar), stores named profiles on disk,
+// serves the prebuilt MetaCubeXD web UI, and exposes a token-authenticated
+// control API for the things mihomo's own API cannot do: profile CRUD,
+// subscription import, profile activation (switching), and appending
+// persistent override rules.
+//
+// The browser talks to mihomo's external-controller API directly for
+// nodes / connections / rules / logs; this server only manages files and
+// the kernel process.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// ---------------------------------------------------------------------------
+// Config
+
+type Config struct {
+	Addr        string // UI + control API listen address
+	DataDir     string // mihomo home: active config, logs, caches
+	ProfilesDir string
+	UIDir       string
+	MihomoBin   string
+	APIAddr     string // external-controller written into the active config
+	Token       string // control API bearer token
+	Secret      string // mihomo API secret injected at activation
+	Validate    bool   // run `mihomo -t` before swapping the active config
+	Autostart   bool   // start the kernel on boot if a config exists
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func genToken() string {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		log.Fatalf("rand: %v", err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// ---------------------------------------------------------------------------
+// YAML helpers (node API: the stored profile bytes are never rewritten;
+// all edits happen on the generated active config)
+
+func parseDoc(data []byte) (*yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("top level is not a YAML mapping")
+	}
+	return &doc, nil
+}
+
+func mapGet(root *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			return root.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func mapSet(root *yaml.Node, key string, val *yaml.Node) {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			root.Content[i+1] = val
+			return
+		}
+	}
+	root.Content = append(root.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
+}
+
+func strNode(s string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
+}
+
+func encodeDoc(doc *yaml.Node) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// ---------------------------------------------------------------------------
+// Kernel supervisor
+
+type Kernel struct {
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	bin     string
+	dataDir string
+	cfgPath string
+	logPath string
+}
+
+func (k *Kernel) runningLocked() (bool, int) {
+	if k.cmd != nil && k.cmd.Process != nil && k.cmd.ProcessState == nil {
+		return true, k.cmd.Process.Pid
+	}
+	return false, 0
+}
+
+func (k *Kernel) Status() (bool, int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.runningLocked()
+}
+
+func (k *Kernel) Start() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if ok, _ := k.runningLocked(); ok {
+		return nil
+	}
+	if _, err := os.Stat(k.cfgPath); err != nil {
+		return fmt.Errorf("no active config (%s): activate a profile first", k.cfgPath)
+	}
+	lf, err := os.OpenFile(k.logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(k.bin, "-d", k.dataDir, "-f", k.cfgPath)
+	cmd.Stdout = lf
+	cmd.Stderr = lf
+	if err := cmd.Start(); err != nil {
+		lf.Close()
+		return err
+	}
+	k.cmd = cmd
+	go func() {
+		cmd.Wait()
+		lf.Close()
+	}()
+	log.Printf("kernel started (pid %d)", cmd.Process.Pid)
+	return nil
+}
+
+func (k *Kernel) Stop() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if ok, _ := k.runningLocked(); !ok {
+		k.cmd = nil
+		return nil
+	}
+	p := k.cmd.Process
+	k.cmd = nil
+	if err := p.Signal(syscall.SIGTERM); err != nil {
+		return err
+	}
+	go func() {
+		time.Sleep(5 * time.Second)
+		p.Kill() //nolint:errcheck
+	}()
+	log.Printf("kernel stopped (pid %d)", p.Pid)
+	return nil
+}
+
+func (k *Kernel) Restart() error {
+	if err := k.Stop(); err != nil {
+		return err
+	}
+	time.Sleep(300 * time.Millisecond)
+	return k.Start()
+}
+
+// Reload asks the running kernel to hot-swap to the current config file
+// through mihomo's own API. Returns false if the caller should restart.
+func (k *Kernel) Reload(apiAddr, secret string) bool {
+	if ok, _ := k.Status(); !ok {
+		return false
+	}
+	host := apiAddr
+	if strings.HasPrefix(host, "0.0.0.0") {
+		host = "127.0.0.1" + strings.TrimPrefix(host, "0.0.0.0")
+	}
+	abs, err := filepath.Abs(k.cfgPath)
+	if err != nil {
+		return false
+	}
+	body, _ := json.Marshal(map[string]string{"path": abs})
+	req, err := http.NewRequest(http.MethodPut, "http://"+host+"/configs", bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode >= 200 && resp.StatusCode < 300
+}
+
+// ---------------------------------------------------------------------------
+// Server
+
+type Server struct {
+	cfg    Config
+	kernel *Kernel
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v) //nolint:errcheck
+}
+
+func writeErr(w http.ResponseWriter, code int, err error) {
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+func sanitizeName(name string) (string, error) {
+	name = strings.TrimSuffix(strings.TrimSuffix(name, ".yaml"), ".yml")
+	if name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, "/\\") {
+		return "", fmt.Errorf("invalid profile name %q", name)
+	}
+	for _, r := range name {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '-' || r == '_' || r == '.'
+		if !ok {
+			return "", fmt.Errorf("invalid character %q in profile name", r)
+		}
+	}
+	return name, nil
+}
+
+func (s *Server) profilePath(name string) string {
+	return filepath.Join(s.cfg.ProfilesDir, name+".yaml")
+}
+
+func (s *Server) rulesPath(name string) string {
+	return filepath.Join(s.cfg.ProfilesDir, name+".rules")
+}
+
+func (s *Server) activeName() string {
+	b, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "active.txt"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func (s *Server) readOverrides(name string) []string {
+	b, err := os.ReadFile(s.rulesPath(name))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// buildConfig renders the active config for a profile: the stored YAML with
+// the controller address/secret injected and override rules prepended.
+func (s *Server) buildConfig(name string) ([]byte, error) {
+	raw, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		return nil, err
+	}
+	doc, err := parseDoc(raw)
+	if err != nil {
+		return nil, fmt.Errorf("profile %s: %w", name, err)
+	}
+	root := doc.Content[0]
+	mapSet(root, "external-controller", strNode(s.cfg.APIAddr))
+	mapSet(root, "secret", strNode(s.cfg.Secret))
+
+	if overrides := s.readOverrides(name); len(overrides) > 0 {
+		rules := mapGet(root, "rules")
+		if rules == nil || rules.Kind != yaml.SequenceNode {
+			rules = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+			mapSet(root, "rules", rules)
+		}
+		nodes := make([]*yaml.Node, 0, len(overrides)+len(rules.Content))
+		for _, r := range overrides {
+			nodes = append(nodes, strNode(r))
+		}
+		rules.Content = append(nodes, rules.Content...)
+	}
+	return encodeDoc(doc)
+}
+
+func (s *Server) activate(name string) error {
+	out, err := s.buildConfig(name)
+	if err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(s.cfg.DataDir, "config.yaml")
+	tmpPath := cfgPath + ".tmp"
+	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
+		return err
+	}
+	if s.cfg.Validate && s.cfg.MihomoBin != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, s.cfg.MihomoBin, "-t", "-d", s.cfg.DataDir, "-f", tmpPath)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			os.Remove(tmpPath)
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if len(lines) > 6 {
+				lines = lines[len(lines)-6:]
+			}
+			return fmt.Errorf("mihomo -t rejected the config: %s", strings.Join(lines, " | "))
+		}
+	}
+	if err := os.Rename(tmpPath, cfgPath); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(s.cfg.DataDir, "active.txt"), []byte(name+"\n"), 0o644); err != nil {
+		return err
+	}
+	if ok, _ := s.kernel.Status(); ok {
+		if !s.kernel.Reload(s.cfg.APIAddr, s.cfg.Secret) {
+			return s.kernel.Restart()
+		}
+		return nil
+	}
+	return s.kernel.Start()
+}
+
+// --- handlers ---------------------------------------------------------------
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	running, pid := s.kernel.Status()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"kernelRunning": running,
+		"kernelPid":     pid,
+		"activeProfile": s.activeName(),
+		"apiAddr":       s.cfg.APIAddr,
+	})
+}
+
+type profileInfo struct {
+	Name          string `json:"name"`
+	Size          int64  `json:"size"`
+	Modified      string `json:"modified"`
+	Active        bool   `json:"active"`
+	OverrideRules int    `json:"overrideRules"`
+}
+
+func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
+	entries, err := os.ReadDir(s.cfg.ProfilesDir)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	active := s.activeName()
+	var out []profileInfo
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !(strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ".yml")) {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimSuffix(n, ".yaml"), ".yml")
+		fi, _ := e.Info()
+		var size int64
+		var mod string
+		if fi != nil {
+			size = fi.Size()
+			mod = fi.ModTime().Format(time.RFC3339)
+		}
+		out = append(out, profileInfo{
+			Name: name, Size: size, Modified: mod,
+			Active: name == active, OverrideRules: len(s.readOverrides(name)),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	if out == nil {
+		out = []profileInfo{}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handlePutProfile(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := parseDoc(body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("not a valid mihomo YAML: %w", err))
+		return
+	}
+	if err := os.WriteFile(s.profilePath(name), body, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "size": len(body)})
+}
+
+func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if name == s.activeName() {
+		writeErr(w, http.StatusConflict, fmt.Errorf("profile %s is active; activate another one first", name))
+		return
+	}
+	os.Remove(s.profilePath(name))
+	os.Remove(s.rulesPath(name))
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": name})
+}
+
+func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	name, err := sanitizeName(req.Name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("url must be http(s)"))
+		return
+	}
+	hreq, err := http.NewRequest(http.MethodGet, req.URL, nil)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	hreq.Header.Set("User-Agent", "clash.meta")
+	client := &http.Client{Timeout: 45 * time.Second}
+	resp, err := client.Do(hreq)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("fetch returned %s", resp.Status))
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	if _, err := parseDoc(body); err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Errorf("fetched content is not a valid mihomo YAML: %w", err))
+		return
+	}
+	if err := os.WriteFile(s.profilePath(name), body, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": name, "size": len(body),
+		"subscriptionUserinfo": resp.Header.Get("subscription-userinfo"),
+	})
+}
+
+func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := os.Stat(s.profilePath(name)); err != nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("no such profile: %s", name))
+		return
+	}
+	if err := s.activate(name); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	running, pid := s.kernel.Status()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"active": name, "kernelRunning": running, "kernelPid": pid,
+	})
+}
+
+func (s *Server) handleGetRules(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rules := s.readOverrides(name)
+	if rules == nil {
+		rules = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile": name, "rules": rules})
+}
+
+// saveRules writes the override file; if the profile is active it is
+// re-activated so the change takes effect immediately.
+func (s *Server) saveRules(w http.ResponseWriter, name string, rules []string) {
+	content := strings.Join(rules, "\n")
+	if content != "" {
+		content += "\n"
+	}
+	if err := os.WriteFile(s.rulesPath(name), []byte(content), 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	resp := map[string]any{"profile": name, "rules": rules, "applied": false}
+	if name == s.activeName() {
+		if err := s.activate(name); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, fmt.Errorf("rules saved but activation failed: %w", err))
+			return
+		}
+		resp["applied"] = true
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handlePutRules(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var req struct {
+		Rules []string `json:"rules"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.saveRules(w, name, req.Rules)
+}
+
+func (s *Server) handleAppendRules(w http.ResponseWriter, r *http.Request) {
+	name, err := sanitizeName(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var req struct {
+		Rule  string   `json:"rule"`
+		Rules []string `json:"rules"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rules := s.readOverrides(name)
+	if req.Rule != "" {
+		rules = append(rules, req.Rule)
+	}
+	rules = append(rules, req.Rules...)
+	s.saveRules(w, name, rules)
+}
+
+func (s *Server) handleKernel(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		switch action {
+		case "start":
+			err = s.kernel.Start()
+		case "stop":
+			err = s.kernel.Stop()
+		case "restart":
+			err = s.kernel.Restart()
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		s.handleStatus(w, r)
+	}
+}
+
+// --- HTTP plumbing ----------------------------------------------------------
+
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only the control API is authenticated. The static UI is public;
+		// it contains no secrets (the user types the backend secret into
+		// the dashboard's own connect form).
+		if !strings.HasPrefix(r.URL.Path, "/api/control/") || r.URL.Path == "/api/control/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.Token)) != 1 {
+			writeErr(w, http.StatusUnauthorized, fmt.Errorf("bad or missing control token"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/control/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("GET /api/control/status", s.handleStatus)
+	mux.HandleFunc("GET /api/control/profiles", s.handleListProfiles)
+	mux.HandleFunc("PUT /api/control/profiles/{name}", s.handlePutProfile)
+	mux.HandleFunc("DELETE /api/control/profiles/{name}", s.handleDeleteProfile)
+	mux.HandleFunc("POST /api/control/profiles/import-url", s.handleImportURL)
+	mux.HandleFunc("POST /api/control/profiles/{name}/activate", s.handleActivate)
+	mux.HandleFunc("GET /api/control/profiles/{name}/rules", s.handleGetRules)
+	mux.HandleFunc("PUT /api/control/profiles/{name}/rules", s.handlePutRules)
+	mux.HandleFunc("POST /api/control/profiles/{name}/rules", s.handleAppendRules)
+	mux.HandleFunc("POST /api/control/kernel/start", s.handleKernel("start"))
+	mux.HandleFunc("POST /api/control/kernel/stop", s.handleKernel("stop"))
+	mux.HandleFunc("POST /api/control/kernel/restart", s.handleKernel("restart"))
+
+	// Static MetaCubeXD UI with SPA fallback.
+	fileServer := http.FileServer(http.Dir(s.cfg.UIDir))
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := os.Stat(filepath.Join(s.cfg.UIDir, filepath.Clean(r.URL.Path))); err == nil {
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(s.cfg.UIDir, "index.html"))
+	}))
+	return mux
+}
+
+func findMihomo(explicit, dataDir string) string {
+	candidates := []string{explicit, filepath.Join(dataDir, "mihomo"), "./mihomo"}
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if _, err := os.Stat(c); err == nil {
+			abs, _ := filepath.Abs(c)
+			return abs
+		}
+	}
+	if p, err := exec.LookPath("mihomo"); err == nil {
+		return p
+	}
+	return explicit
+}
+
+func main() {
+	var cfg Config
+	flag.StringVar(&cfg.Addr, "addr", envOr("MX_ADDR", ":8080"), "listen address for UI + control API")
+	flag.StringVar(&cfg.DataDir, "data", envOr("MX_DATA", "./data"), "mihomo data dir (active config, logs, caches)")
+	flag.StringVar(&cfg.ProfilesDir, "profiles", envOr("MX_PROFILES", "./profiles"), "profile store dir")
+	flag.StringVar(&cfg.UIDir, "ui", envOr("MX_UI", "./ui"), "MetaCubeXD static UI dir")
+	flag.StringVar(&cfg.MihomoBin, "mihomo", envOr("MIHOMO_BIN", ""), "path to the mihomo binary")
+	flag.StringVar(&cfg.APIAddr, "api-addr", envOr("CLASH_API_ADDR", "0.0.0.0:9090"), "external-controller for the active config")
+	flag.BoolVar(&cfg.Validate, "validate", true, "run `mihomo -t` before activating a config")
+	flag.BoolVar(&cfg.Autostart, "autostart", true, "start the kernel on boot if an active config exists")
+	flag.Parse()
+
+	cfg.Token = os.Getenv("CONTROL_TOKEN")
+	if cfg.Token == "" {
+		cfg.Token = genToken()
+		log.Printf("CONTROL_TOKEN not set; generated for this run: %s", cfg.Token)
+	}
+	cfg.Secret = os.Getenv("CLASH_SECRET")
+	if cfg.Secret == "" {
+		cfg.Secret = genToken()
+		log.Printf("CLASH_SECRET not set; generated for this run: %s", cfg.Secret)
+	}
+
+	for _, d := range []string{cfg.DataDir, cfg.ProfilesDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			log.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+	cfg.MihomoBin = findMihomo(cfg.MihomoBin, cfg.DataDir)
+	if cfg.MihomoBin == "" || !fileExists(cfg.MihomoBin) {
+		log.Printf("WARNING: mihomo binary not found; kernel control disabled until -mihomo points at one")
+		cfg.MihomoBin = ""
+		cfg.Validate = false
+	} else {
+		log.Printf("mihomo binary: %s", cfg.MihomoBin)
+	}
+
+	srv := &Server{
+		cfg: cfg,
+		kernel: &Kernel{
+			bin:     cfg.MihomoBin,
+			dataDir: cfg.DataDir,
+			cfgPath: filepath.Join(cfg.DataDir, "config.yaml"),
+			logPath: filepath.Join(cfg.DataDir, "mihomo.log"),
+		},
+	}
+
+	if cfg.Autostart && cfg.MihomoBin != "" && fileExists(srv.kernel.cfgPath) {
+		if err := srv.kernel.Start(); err != nil {
+			log.Printf("autostart: %v", err)
+		}
+	}
+
+	httpSrv := &http.Server{
+		Addr:    cfg.Addr,
+		Handler: srv.auth(srv.routes()),
+	}
+	go func() {
+		log.Printf("mxserver listening on %s (UI + /api/control)", cfg.Addr)
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http: %v", err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+	log.Printf("shutting down")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	httpSrv.Shutdown(ctx) //nolint:errcheck
+	srv.kernel.Stop()     //nolint:errcheck
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

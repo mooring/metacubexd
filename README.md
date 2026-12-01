@@ -55,19 +55,6 @@ A modern, beautiful, and fully-featured web dashboard for [Mihomo](https://githu
 
 </details>
 
-<details>
-<summary><b>Mobile Screenshots</b></summary>
-
-|                             Overview                              |                             Proxies                             |                               Connections                               |
-| :---------------------------------------------------------------: | :-------------------------------------------------------------: | :---------------------------------------------------------------------: |
-| <img src="docs/mobile/overview.png" alt="overview" width="200" /> | <img src="docs/mobile/proxies.png" alt="proxies" width="200" /> | <img src="docs/mobile/connections.png" alt="connections" width="200" /> |
-
-|                            Rules                            |                           Logs                            |                            Config                             |
-| :---------------------------------------------------------: | :-------------------------------------------------------: | :-----------------------------------------------------------: |
-| <img src="docs/mobile/rules.png" alt="rules" width="200" /> | <img src="docs/mobile/logs.png" alt="logs" width="200" /> | <img src="docs/mobile/config.png" alt="config" width="200" /> |
-
-</details>
-
 ## 🔗 Official Sites
 
 Use one of these official hosted-panel deployments:

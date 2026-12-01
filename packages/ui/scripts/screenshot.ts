@@ -9,7 +9,6 @@ const PORT = process.env.PORT || '4199'
 const BASE_URL = `http://localhost:${PORT}`
 const OUTPUT_DIR = process.env.OUTPUT_DIR || 'docs'
 const PC_DIR = `${OUTPUT_DIR}/pc`
-const MOBILE_DIR = `${OUTPUT_DIR}/mobile`
 
 interface PageConfig {
   name: string
@@ -17,7 +16,7 @@ interface PageConfig {
   waitFor: string
 }
 
-// Pages to capture - same for both desktop and mobile
+// Pages to capture
 const PAGES: PageConfig[] = [
   {
     name: 'overview',
@@ -52,7 +51,6 @@ const PAGES: PageConfig[] = [
 ]
 
 const DESKTOP_VIEWPORT = { width: 1920, height: 1080 }
-const MOBILE_VIEWPORT = { width: 390, height: 844 } // iPhone 14 Pro size
 
 // Check if server is ready by making HTTP request
 async function waitForServer(maxAttempts = 30): Promise<void> {
@@ -142,10 +140,6 @@ async function takeScreenshots() {
     fs.mkdirSync(PC_DIR, { recursive: true })
   }
 
-  if (!fs.existsSync(MOBILE_DIR)) {
-    fs.mkdirSync(MOBILE_DIR, { recursive: true })
-  }
-
   const browser = await chromium.launch({
     headless: true,
   })
@@ -156,16 +150,7 @@ async function takeScreenshots() {
     deviceScaleFactor: 2,
   })
 
-  // Create mobile context
-  const mobileContext = await browser.newContext({
-    viewport: MOBILE_VIEWPORT,
-    deviceScaleFactor: 3,
-    isMobile: true,
-    hasTouch: true,
-  })
-
   const desktopPage = await desktopContext.newPage()
-  const mobilePage = await mobileContext.newPage()
 
   // Setup localStorage with mock endpoint to bypass auth redirect
   // Must be done before first navigation, then reload to apply
@@ -204,11 +189,9 @@ async function takeScreenshots() {
     await page.reload({ waitUntil: 'domcontentloaded' })
   }
 
-  // Setup localStorage for both contexts
   await setupLocalStorage(desktopPage)
-  await setupLocalStorage(mobilePage)
 
-  // Take screenshots for each page in both desktop and mobile viewports
+  // Take a screenshot of each page
   for (const pageConfig of PAGES) {
     // Desktop screenshot
     await captureScreenshot(
@@ -218,19 +201,9 @@ async function takeScreenshots() {
       pageConfig.name,
       '🖥️',
     )
-
-    // Mobile screenshot
-    await captureScreenshot(
-      mobilePage,
-      pageConfig,
-      MOBILE_DIR,
-      pageConfig.name,
-      '📱',
-    )
   }
 
   await desktopContext.close()
-  await mobileContext.close()
   await browser.close()
   console.log('Screenshot generation complete!')
 }

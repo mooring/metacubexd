@@ -495,6 +495,7 @@
   "profilesNew": "新規プロファイル",
   "profilesImport": "URL からインポート",
   "profilesDuplicate": "複製",
+  "profilesRename": "名前を変更",
   "profilesDelete": "削除",
   "profilesEdit": "編集",
   "profilesActivate": "有効化",

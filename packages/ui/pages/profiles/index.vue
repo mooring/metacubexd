@@ -4,6 +4,7 @@ import type { ProfileMeta } from '~/types/control'
 import {
   IconBraces,
   IconCopy,
+  IconEdit,
   IconPencil,
   IconPlayerPlay,
   IconPlus,
@@ -45,6 +46,7 @@ const {
   refreshRemote,
   refreshAndApply,
   save,
+  rename,
   saveMerge,
   saveScript,
   setEnabled,
@@ -341,6 +343,38 @@ const onCopyShareUrl = async () => {
   if (!(await copyText(shareUrl.value))) return
   toast.success(t('profilesShareCopied'))
 }
+
+// Rename: the agent moves the stored profile (file + sidecar +
+// overrides, plus the active marker) to the new name; the dialog just
+// collects it. Empty or unchanged names are a no-op.
+const renameModalRef = ref<{ open: () => void; close: () => void } | null>(null)
+const renameId = ref<string | null>(null)
+const renameName = ref('')
+
+const onRename = (p: ProfileMeta) => {
+  renameId.value = p.id
+  renameName.value = p.name
+  renameModalRef.value?.open()
+}
+
+const onRenameSubmit = () => {
+  const id = renameId.value
+  const name = renameName.value.trim()
+  if (!id || !name) return
+  const current = profiles.value.find((p) => p.id === id)
+  if (current && current.name === name) {
+    renameModalRef.value?.close()
+    return
+  }
+  return withBusy(`rename:${id}`, async () => {
+    try {
+      await rename(id, name)
+      renameModalRef.value?.close()
+    } catch (e) {
+      notifyError(e)
+    }
+  })
+}
 </script>
 
 <template>
@@ -487,6 +521,14 @@ const onCopyShareUrl = async () => {
               @click="onDuplicate(p)"
             >
               {{ t('profilesDuplicate') }}
+            </Button>
+            <Button
+              class="btn-xs"
+              :icon="IconEdit"
+              :loading="isBusy(`rename:${p.id}`)"
+              @click="onRename(p)"
+            >
+              {{ t('profilesRename') }}
             </Button>
             <Button
               v-if="p.id !== activeBaseId"
@@ -830,6 +872,36 @@ const onCopyShareUrl = async () => {
             @click="onCopyShareUrl"
           >
             {{ t('profilesShareCopy') }}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+
+    <Modal ref="renameModalRef" :title="t('profilesRename')">
+      <template #icon>
+        <IconEdit />
+      </template>
+
+      <div class="flex flex-col gap-4">
+        <label class="flex flex-col gap-1 text-sm">
+          <span class="text-base-content/60">{{ t('profilesName') }}</span>
+          <input
+            v-model="renameName"
+            class="input-bordered input input-sm"
+            @keydown.enter="onRenameSubmit"
+          />
+        </label>
+
+        <div class="flex justify-end gap-2">
+          <Button class="btn-sm" @click="renameModalRef?.close()">
+            {{ t('cancel') }}
+          </Button>
+          <Button
+            class="btn-primary btn-sm"
+            :loading="renameId ? isBusy(`rename:${renameId}`) : false"
+            @click="onRenameSubmit"
+          >
+            {{ t('save') }}
           </Button>
         </div>
       </div>

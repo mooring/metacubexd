@@ -495,6 +495,7 @@
   "profilesNew": "新建配置",
   "profilesImport": "从 URL 导入",
   "profilesDuplicate": "复制",
+  "profilesRename": "重命名",
   "profilesDelete": "删除",
   "profilesEdit": "编辑",
   "profilesActivate": "激活",

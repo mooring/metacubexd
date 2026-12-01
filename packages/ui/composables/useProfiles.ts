@@ -143,6 +143,13 @@ export function useProfiles() {
     await api.updateProfile(id, { content })
     await refresh()
   }
+  // Rename a profile. The agent moves the stored profile (and its
+  // sidecar/overrides) to the new id; refresh() re-derives the list and
+  // the active marker, so renaming the active profile keeps its badge.
+  const rename = async (id: string, name: string) => {
+    await api.updateProfile(id, { name })
+    await refresh()
+  }
   // Persist a remote profile's auto-update interval (minutes; 0 disables). The
   // AIO server scheduler refreshes remote profiles whose interval has elapsed;
   // a refreshed active profile re-composes + restarts automatically (#2107).
@@ -250,6 +257,7 @@ export function useProfiles() {
     refreshRemote,
     refreshAndApply,
     save,
+    rename,
     saveMerge,
     saveScript,
     setEnabled,

@@ -90,9 +90,18 @@ from mxserver — no separate agent needed:
   gates every API call.
 - `GET /api/control/info` reports the features mxserver implements:
   `profiles`, `kernel-control`, `logs-sse`, `kernel-version`,
-  `geo-assets`, `runtime-config`. Unimplemented features (TUN, system
-  proxy, WebDAV backup, the visual config editor) stay hidden in the
-  UI.
+  `geo-assets`, `runtime-config`, `tun`, `config-sections`.
+  Unimplemented features (system proxy, WebDAV backup, the visual
+  config editor) stay hidden in the UI.
+- Config edits in the dashboard are saved, not just hot-applied:
+  `GET/PUT /api/control/config/section` reads/replaces one top-level
+  section of the active profile (`value: null` deletes it). The
+  config page's PATCH-then-persist flow sends `restart: false` (the
+  change is already live); a plain PUT re-activates the profile with
+  one kernel restart. `GET/POST /api/control/tun` does the same for
+  the TUN toggle — it writes the `tun:` block into the active profile
+  and restarts the kernel (mxserver has no privileged helper; the
+  kernel runs with the server's own privileges).
 - Profiles in the UI's shapes: `GET/POST /api/control/profiles`,
   `GET/PUT/DELETE /api/control/profiles/{id}` (PUT takes a JSON update;
   a raw YAML body still works), `POST /api/control/profiles/import`

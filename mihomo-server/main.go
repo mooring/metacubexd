@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -109,8 +110,25 @@ func mapSet(root *yaml.Node, key string, val *yaml.Node) {
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, val)
 }
 
+func mapDelete(root *yaml.Node, key string) {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			root.Content = append(root.Content[:i], root.Content[i+2:]...)
+			return
+		}
+	}
+}
+
 func strNode(s string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
+}
+
+func boolNode(b bool) *yaml.Node {
+	v := "false"
+	if b {
+		v = "true"
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: v}
 }
 
 func encodeDoc(doc *yaml.Node) ([]byte, error) {
@@ -612,6 +630,15 @@ func (s *Server) validateConfigFile(path string) error {
 }
 
 func (s *Server) activate(name string) error {
+	return s.activateRendered(name, false, true)
+}
+
+// activateRendered validates and swaps in a profile's rendered config.
+// forceRestart skips the hot-reload path (TUN changes need a real
+// restart to re-create the interface); startIfStopped controls whether
+// a stopped kernel is started (plain activation) or left stopped with
+// the new config staged (settings writes).
+func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool) error {
 	s.ensureGeodata(false)
 	out, err := s.buildConfig(name)
 	if err != nil {
@@ -638,9 +665,15 @@ func (s *Server) activate(name string) error {
 		return err
 	}
 	if ok, _ := s.kernel.Status(); ok {
+		if forceRestart {
+			return s.kernel.Restart()
+		}
 		if !s.kernel.Reload(s.cfg.APIAddr, s.cfg.Secret) {
 			return s.kernel.Restart()
 		}
+		return nil
+	}
+	if !startIfStopped {
 		return nil
 	}
 	return s.kernel.Start()
@@ -1496,12 +1529,126 @@ func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// --- TUN mode -----------------------------------------------------------------
+
+// tunStatus reports the dashboard's TunStatus shape from the ACTIVE
+// PROFILE's tun block — the profile is the persistent source of truth,
+// so what the UI shows is exactly what survives a kernel restart.
+// mxserver has no privileged helper: the kernel runs with the server's
+// own privileges (root on a server install), so 'tun' mode simply
+// means the active config enables the tun device.
+func (s *Server) tunStatus() map[string]any {
+	st := map[string]any{"enabled": false, "mode": "sidecar"}
+	name := s.activeName()
+	if name == "" {
+		return st
+	}
+	raw, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		return st
+	}
+	doc, err := parseDoc(raw)
+	if err != nil {
+		return st
+	}
+	tun := mapGet(doc.Content[0], "tun")
+	if tun == nil || tun.Kind != yaml.MappingNode {
+		return st
+	}
+	if en := mapGet(tun, "enable"); en != nil && en.Value == "true" {
+		st["enabled"] = true
+		st["mode"] = "tun"
+	}
+	if sk := mapGet(tun, "stack"); sk != nil && sk.Value != "" {
+		st["stack"] = sk.Value
+	}
+	return st
+}
+
+// setTun writes enable/stack into the active profile's tun block and
+// re-applies the config with a forced kernel restart (a hot reload
+// does not reliably re-create the tun interface). A fresh tun block
+// gets the defaults that make it actually capture traffic on a
+// server; an existing block keeps its other settings untouched.
+func (s *Server) setTun(enabled bool, stack *string) error {
+	name := s.activeName()
+	if name == "" {
+		return fmt.Errorf("no active profile: import and activate one first")
+	}
+	raw, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		return err
+	}
+	doc, err := parseDoc(raw)
+	if err != nil {
+		return err
+	}
+	root := doc.Content[0]
+	tun := mapGet(root, "tun")
+	fresh := tun == nil || tun.Kind != yaml.MappingNode
+	if fresh {
+		tun = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		mapSet(root, "tun", tun)
+	}
+	mapSet(tun, "enable", boolNode(enabled))
+	if stack != nil && *stack != "" {
+		mapSet(tun, "stack", strNode(strings.ToLower(*stack)))
+	}
+	if fresh {
+		if mapGet(tun, "stack") == nil {
+			mapSet(tun, "stack", strNode("mixed"))
+		}
+		mapSet(tun, "auto-route", boolNode(true))
+		mapSet(tun, "auto-detect-interface", boolNode(true))
+	}
+	out, err := encodeDoc(doc)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(s.profilePath(name), out, 0o644); err != nil {
+		return err
+	}
+	return s.activateRendered(name, true, false)
+}
+
+func (s *Server) handleGetTun(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.tunStatus())
+}
+
+func (s *Server) handleSetTun(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool    `json:"enabled"`
+		Stack   *string `json:"stack"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.setTun(req.Enabled, req.Stack); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.tunStatus())
+}
+
+// handleTunUninstall: there is no helper service to remove — tearing
+// TUN down to the sidecar is the whole operation.
+func (s *Server) handleTunUninstall(w http.ResponseWriter, r *http.Request) {
+	if st := s.tunStatus(); st["enabled"] == true {
+		if err := s.setTun(false, nil); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.tunStatus())
+}
+
 // --- dashboard info / geo / runtime config ----------------------------------
 
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -1532,6 +1679,167 @@ func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {
 	b, _ := os.ReadFile(filepath.Join(s.cfg.DataDir, "config.yaml"))
 	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
 	w.Write(b) //nolint:errcheck
+}
+
+// --- config sections ----------------------------------------------------------
+
+// The dashboard's config editors work per top-level section of the
+// ACTIVE profile: GET reads one key, PUT replaces it in the stored
+// profile. The generic config page hot-applies each edit through
+// mihomo's PATCH /configs first and then persists it here with
+// restart:false; dedicated editors (tunnels, sniffer, ...) PUT
+// without the flag and get one re-activation with a kernel restart.
+var sectionKeyRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
+func (s *Server) handleGetConfigSection(w http.ResponseWriter, r *http.Request) {
+	key := r.URL.Query().Get("key")
+	if !sectionKeyRe.MatchString(key) {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid section key %q", key))
+		return
+	}
+	name := s.activeName()
+	if name == "" {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	raw, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	doc, err := parseDoc(raw)
+	if err != nil {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	node := mapGet(doc.Content[0], key)
+	if node == nil {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	var v any
+	if err := node.Decode(&v); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// jsonToYAML converts a decoded JSON value to a YAML node, keeping
+// integral numbers as ints (JSON numbers arrive as float64; a port
+// must render as 7890, not 7890.0). Map keys are sorted so the stored
+// profile is deterministic.
+func jsonToYAML(v any) (*yaml.Node, error) {
+	switch t := v.(type) {
+	case map[string]any:
+		n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			child, err := jsonToYAML(t[k])
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, strNode(k), child)
+		}
+		return n, nil
+	case []any:
+		n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, e := range t {
+			child, err := jsonToYAML(e)
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, child)
+		}
+		return n, nil
+	case string:
+		return strNode(t), nil
+	case bool:
+		return boolNode(t), nil
+	case float64:
+		if t == math.Trunc(t) && math.Abs(t) < 1e15 {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(int64(t), 10)}, nil
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: strconv.FormatFloat(t, 'g', -1, 64)}, nil
+	case nil:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}, nil
+	default:
+		return nil, fmt.Errorf("unsupported value type %T", v)
+	}
+}
+
+func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Key     string          `json:"key"`
+		Value   json.RawMessage `json:"value"`
+		Restart *bool           `json:"restart"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if !sectionKeyRe.MatchString(req.Key) {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid section key %q", req.Key))
+		return
+	}
+	name := s.activeName()
+	if name == "" {
+		writeErr(w, http.StatusConflict, fmt.Errorf("no active profile to save the %q section to", req.Key))
+		return
+	}
+	var value any
+	if len(req.Value) > 0 {
+		if err := json.Unmarshal(req.Value, &value); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	raw, err := os.ReadFile(s.profilePath(name))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	doc, err := parseDoc(raw)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	root := doc.Content[0]
+	if value == nil {
+		mapDelete(root, req.Key)
+	} else {
+		node, err := jsonToYAML(value)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		mapSet(root, req.Key, node)
+	}
+	out, err := encodeDoc(doc)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := os.WriteFile(s.profilePath(name), out, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if req.Restart != nil && !*req.Restart {
+		// The caller already hot-applied the change through mihomo's
+		// PATCH /configs; this write is the persistence half, so the
+		// kernel is left exactly as it is.
+		writeJSON(w, http.StatusOK, s.kernelState())
+		return
+	}
+	if err := s.activateRendered(name, true, false); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.kernelState())
 }
 
 // handleKernelLogs streams the kernel log file as Server-Sent Events in
@@ -1657,6 +1965,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/control/kernel/logs", s.handleKernelLogs)
 	mux.HandleFunc("POST /api/control/geo/update", s.handleGeoUpdate)
 	mux.HandleFunc("GET /api/control/config/runtime", s.handleRuntimeConfig)
+	mux.HandleFunc("GET /api/control/config/section", s.handleGetConfigSection)
+	mux.HandleFunc("PUT /api/control/config/section", s.handleSetConfigSection)
+	mux.HandleFunc("GET /api/control/tun", s.handleGetTun)
+	mux.HandleFunc("POST /api/control/tun", s.handleSetTun)
+	mux.HandleFunc("POST /api/control/tun/uninstall", s.handleTunUninstall)
 
 	// config.js is how the dashboard learns the control token: serving
 	// it dynamically (instead of the static placeholder in the UI

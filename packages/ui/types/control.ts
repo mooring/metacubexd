@@ -63,6 +63,7 @@ export type ControlFeature =
   | 'visual-config-editor'
   | 'tun'
   | 'extend'
+  | 'autoswitch'
 
 export interface ProfileEditorSnapshot {
   profile: ProfileMeta
@@ -187,4 +188,19 @@ export interface ExtendConfig {
   prepend: string[]
   append: string[]
   delete: string[]
+}
+
+// GET/PUT /api/control/autoswitch (capability-gated 'autoswitch').
+// Per-group auto-switch: the keyword is the group's find-box text
+// (case-insensitive substring, '|' separates alternatives). When
+// enabled, the agent renders that group as a url-test group over
+// only the members matching the keyword. PUT echoes the saved
+// config and re-applies the active profile.
+export interface AutoSwitchGroupConfig {
+  keyword: string
+  enabled: boolean
+}
+
+export interface AutoSwitchConfig {
+  groups: Record<string, AutoSwitchGroupConfig>
 }

@@ -91,7 +91,8 @@ from mxserver — no separate agent needed:
   gates every API call.
 - `GET /api/control/info` reports the features mxserver implements:
   `profiles`, `kernel-control`, `logs-sse`, `kernel-version`,
-  `geo-assets`, `runtime-config`, `tun`, `config-sections`, `extend`.
+  `geo-assets`, `runtime-config`, `tun`, `config-sections`, `extend`,
+  `autoswitch`.
   Unimplemented features (system proxy, WebDAV backup, the visual
   config editor) stay hidden in the UI.
 - Global rules extend (Clash Verge style): `GET/PUT
@@ -102,6 +103,18 @@ from mxserver — no separate agent needed:
   exact matches of the delete list, then append rules. Saving
   re-applies the active profile. The dashboard gains an **Extend**
   page (sidebar) with one editor per list.
+- Per-group keyword auto-switch: `GET/PUT /api/control/autoswitch`
+  manages `<data>/autoswitch.yaml` (`{groups: {<name>: {keyword,
+  enabled}}}`). The keyword is the text of the group's find box on
+  the Proxies page (case-insensitive substring, `|` separates
+  alternatives). An enabled group is rendered as a `url-test` group
+  over only its matching members (tolerance 100 ms, interval 180 s,
+  timeout 5 s, 3 failed checks to drop a node); a group that is
+  already automatic keeps its own health-check tuning and only its
+  membership is restricted, and a keyword matching nothing leaves
+  the group untouched. Stored profiles are never modified. The
+  Proxies page shows a toggle beside each group's find box and a
+  keyword-coverage bar (matched/total) under the group header.
 - Config edits in the dashboard are saved, not just hot-applied:
   `GET/PUT /api/control/config/section` reads/updates one top-level
   section of the active profile (map values merge like a mihomo

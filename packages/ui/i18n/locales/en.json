@@ -235,6 +235,8 @@
   "extendSaved": "Extend saved",
   "extendSaveFailed": "Failed to save extend",
   "extendLoadFailed": "Failed to load extend",
+  "autoSwitch": "Auto switch by keyword",
+  "autoSwitchSaveFailed": "Failed to save auto-switch settings",
   "tunModeStack": "TUN Mode Stack",
   "tunDeviceName": "TUN Device Name",
   "tunLoadFailed": "Failed to load TUN status",

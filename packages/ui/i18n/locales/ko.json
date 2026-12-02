@@ -235,6 +235,8 @@
   "extendSaved": "Extend saved",
   "extendSaveFailed": "Failed to save extend",
   "extendLoadFailed": "Failed to load extend",
+  "autoSwitch": "Auto switch by keyword",
+  "autoSwitchSaveFailed": "Failed to save auto-switch settings",
   "tunModeStack": "TUN 모드 스택",
   "tunDeviceName": "TUN 장치 이름",
   "tunLoadFailed": "TUN 상태를 불러오지 못했습니다",

@@ -235,6 +235,8 @@
   "extendSaved": "扩展已保存",
   "extendSaveFailed": "保存扩展失败",
   "extendLoadFailed": "加载扩展失败",
+  "autoSwitch": "按关键词自动切换",
+  "autoSwitchSaveFailed": "自动切换设置保存失败",
   "tunModeStack": "TUN 模式堆栈",
   "tunDeviceName": "TUN 设备名称",
   "tunLoadFailed": "加载 TUN 状态失败",

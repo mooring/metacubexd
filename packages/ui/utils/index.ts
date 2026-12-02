@@ -410,9 +410,18 @@ export function filterProxiesByAvailability({
 // Case-insensitive substring match on node name. An empty/whitespace-only
 // keyword keeps the list untouched so the common (unfiltered) path is free.
 export function filterProxiesByName(proxyNames: string[], keyword: string) {
-  const trimmed = keyword.trim().toLowerCase()
-  if (!trimmed) return proxyNames
-  return proxyNames.filter((name) => name.toLowerCase().includes(trimmed))
+  // '|' separates alternatives (any one may match) — the same
+  // semantics the agent's auto-switch keyword uses, so what the
+  // find box shows is exactly the set auto-switch would keep.
+  const alternatives = keyword
+    .split('|')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0)
+  if (alternatives.length === 0) return proxyNames
+  return proxyNames.filter((name) => {
+    const lower = name.toLowerCase()
+    return alternatives.some((alt) => lower.includes(alt))
+  })
 }
 
 // ponytail: heuristic region detection — a leading flag emoji or a leading

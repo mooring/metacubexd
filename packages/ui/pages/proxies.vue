@@ -8,6 +8,7 @@ import type {
 import {
   IconActivity,
   IconArrowUp,
+  IconArrowsShuffle,
   IconBrandSpeedtest,
   IconChevronRight,
   IconChevronsDown,
@@ -31,6 +32,7 @@ import ProxyNodePreview from '~/components/ProxyNodePreview.vue'
 import ProxyNodeTableRow from '~/components/ProxyNodeTableRow.vue'
 import SubscriptionInfo from '~/components/SubscriptionInfo.vue'
 import { useBatchLatencyTest } from '~/composables/useBatchLatencyTest'
+import { useAutoSwitch } from '~/composables/useAutoSwitch'
 import {
   MOBILE_NAV_RESELECT_EVENT,
   PROXIES_DISPLAY_MODE,
@@ -331,6 +333,7 @@ const sortedNamesByProvider = computed(() => {
 // Fetch proxies on mount
 onMounted(() => {
   proxiesStore.fetchProxies()
+  useAutoSwitch().init()
   window.addEventListener(MOBILE_NAV_RESELECT_EVENT, onMobileNavReselect)
 })
 
@@ -503,6 +506,35 @@ const ProxyGroupTitle = defineComponent({
         !!props.proxyGroup.now &&
         props.sortedProxyNames.includes(props.proxyGroup.now),
     )
+    // Keyword auto-switch (capability-gated 'autoswitch'): the group's
+    // find-box text is the keyword. The toggle persists {keyword,
+    // enabled} to the agent, which renders this group as a url-test
+    // group over only the matching members. The bar under the title
+    // shows the keyword's coverage of the group.
+    const autoSwitch = useAutoSwitch()
+    const asEntry = computed(() =>
+      autoSwitch.entryFor(props.proxyGroup.name),
+    )
+    const asQuery = computed(
+      () => configStore.proxyGroupSearchQueries[props.proxyGroup.name] ?? '',
+    )
+    watch(asQuery, (q) => autoSwitch.syncKeyword(props.proxyGroup.name, q))
+    const asMatched = computed(
+      () =>
+        filterProxiesByName(props.sortedProxyNames, asQuery.value).length,
+    )
+    const asPct = computed(() =>
+      props.sortedProxyNames.length === 0
+        ? 0
+        : Math.round(
+            (asMatched.value / props.sortedProxyNames.length) * 100,
+          ),
+    )
+    const showKeywordBar = computed(
+      () =>
+        autoSwitch.available.value &&
+        (asQuery.value.trim().length > 0 || !!asEntry.value),
+    )
 
     return () =>
       h('div', { class: 'flex flex-col gap-3 flex-1 min-w-0' }, [
@@ -566,6 +598,32 @@ const ProxyGroupTitle = defineComponent({
               },
               [
                 h(ProxyGroupSearch, { proxyGroup: props.proxyGroup }),
+                // Auto-switch toggle — the find-box text above becomes
+                // this group's keyword while the switch is on.
+                autoSwitch.available.value &&
+                  h(
+                    Button,
+                    {
+                      class: asEntry.value?.enabled
+                        ? 'flex shrink-0 items-center justify-center w-9 h-9 rounded-lg bg-primary/15 border border-primary/30 text-primary transition-all duration-200 hover:bg-primary/25 hover:-translate-y-px hover:shadow-lg hover:shadow-primary/15 active:translate-y-0'
+                        : 'flex shrink-0 items-center justify-center w-9 h-9 rounded-lg bg-base-content/6 border border-base-content/8 text-base-content/60 transition-all duration-200 hover:bg-primary/15 hover:border-primary/30 hover:text-primary hover:-translate-y-px hover:shadow-lg hover:shadow-primary/15 active:translate-y-0',
+                      title: t('autoSwitch'),
+                      'aria-label': `${t('autoSwitch')}: ${props.proxyGroup.name}`,
+                      'aria-pressed': !!asEntry.value?.enabled,
+                      'data-testid': 'proxy-group-autoswitch',
+                      'data-proxy-group': props.proxyGroup.name,
+                      onClick: (e: MouseEvent) => {
+                        e.stopPropagation()
+                        autoSwitch.setGroup(props.proxyGroup.name, {
+                          keyword: asQuery.value,
+                          enabled: !asEntry.value?.enabled,
+                        })
+                      },
+                    },
+                    {
+                      default: () => h(IconArrowsShuffle, { size: 18 }),
+                    },
+                  ),
                 // Desktop quick navigation to the selected node in this group.
                 h(
                   Button,
@@ -692,6 +750,53 @@ const ProxyGroupTitle = defineComponent({
             onSelect: (name: string) =>
               proxiesStore.selectProxyInGroup(props.proxyGroup, name),
           }),
+        // Keyword coverage bar, below the group's delay/test row:
+        // matched members over total members for the find-box keyword.
+        showKeywordBar.value &&
+          h(
+            'div',
+            {
+              class: 'flex flex-col gap-1',
+              'data-testid': 'proxy-group-keyword-bar',
+              'data-proxy-group': props.proxyGroup.name,
+            },
+            [
+              h(
+                'div',
+                {
+                  class:
+                    'flex items-center justify-between text-[0.7rem] text-base-content/50',
+                },
+                [
+                  h(
+                    'span',
+                    {},
+                    asEntry.value?.enabled
+                      ? t('autoSwitch')
+                      : t('filterNodesByName'),
+                  ),
+                  h(
+                    'span',
+                    {},
+                    `${asMatched.value}/${props.sortedProxyNames.length} · ${asPct.value}%`,
+                  ),
+                ],
+              ),
+              h(
+                'div',
+                {
+                  class:
+                    'h-1.5 w-full overflow-hidden rounded-full bg-base-content/10',
+                },
+                [
+                  h('div', {
+                    class: `h-full rounded-full transition-all duration-300 ${asPct.value === 0 ? 'bg-error' : 'bg-primary'}`,
+                    style: { width: `${asPct.value}%` },
+                  }),
+                ],
+              ),
+            ],
+          ),
       ])
   },
 })

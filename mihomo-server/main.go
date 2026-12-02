@@ -124,6 +124,10 @@ func strNode(s string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s}
 }
 
+func intNode(n int) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(n)}
+}
+
 func boolNode(b bool) *yaml.Node {
 	v := "false"
 	if b {
@@ -642,7 +646,7 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.renderContent(raw, s.readOverrides(name), s.loadExtend())
+	out, err := s.renderContent(raw, s.readOverrides(name), s.loadExtend(), s.loadAutoSwitch())
 	if err != nil {
 		return nil, fmt.Errorf("profile %s: %w", name, err)
 	}
@@ -651,7 +655,7 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 
 // renderContent injects the controller address/secret into a config
 // document and prepends any override rules.
-func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig) ([]byte, error) {
+func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig, asw AutoSwitchConfig) ([]byte, error) {
 	doc, err := parseDoc(raw)
 	if err != nil {
 		return nil, err
@@ -691,6 +695,7 @@ func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig)
 		}
 		rules.Content = nodes
 	}
+	applyAutoSwitch(root, asw)
 	return encodeDoc(doc)
 }
 
@@ -1506,7 +1511,7 @@ func (s *Server) handleKernelRollback(w http.ResponseWriter, r *http.Request) {
 // handleKernelRecover resets the running config to a minimal direct-only
 // one — the last-resort escape hatch when even the backup is bad.
 func (s *Server) handleKernelRecover(w http.ResponseWriter, r *http.Request) {
-	out, err := s.renderContent([]byte(minimalProfile), nil, ExtendConfig{})
+	out, err := s.renderContent([]byte(minimalProfile), nil, ExtendConfig{}, AutoSwitchConfig{})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -1886,6 +1891,198 @@ func (s *Server) handleSetExtend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ext)
 }
 
+// --- per-group auto-switch (keyword-driven) ----------------------------------
+
+// AutoSwitchConfig maps a proxy-group name to its auto-switch setting.
+// The keyword is the same text the dashboard's per-group find box
+// holds: a case-insensitive substring ('|' separates alternatives).
+// When enabled, the group is rendered as a url-test group over only
+// the members whose names match the keyword. One global file applies
+// to every profile at render time; stored profiles are never modified.
+type AutoSwitchConfig struct {
+	Groups map[string]AutoSwitchGroup `yaml:"groups" json:"groups"`
+}
+
+type AutoSwitchGroup struct {
+	Keyword string `yaml:"keyword" json:"keyword"`
+	Enabled bool   `yaml:"enabled" json:"enabled"`
+}
+
+func (s *Server) autoSwitchPath() string {
+	return filepath.Join(s.cfg.DataDir, "autoswitch.yaml")
+}
+
+// loadAutoSwitch reads the auto-switch file. A missing file is an
+// empty config; a malformed one is logged and ignored so a bad edit
+// cannot take every profile's activation down with it.
+func (s *Server) loadAutoSwitch() AutoSwitchConfig {
+	cfg := AutoSwitchConfig{Groups: map[string]AutoSwitchGroup{}}
+	b, err := os.ReadFile(s.autoSwitchPath())
+	if err != nil {
+		return cfg
+	}
+	var parsed AutoSwitchConfig
+	if err := yaml.Unmarshal(b, &parsed); err != nil {
+		log.Printf("autoswitch: ignoring malformed %s: %v", s.autoSwitchPath(), err)
+		return cfg
+	}
+	if parsed.Groups != nil {
+		cfg.Groups = parsed.Groups
+	}
+	return cfg
+}
+
+// keywordAlternatives splits a keyword into its '|'-separated,
+// trimmed, non-empty alternatives.
+func keywordAlternatives(keyword string) []string {
+	out := []string{}
+	for _, alt := range strings.Split(keyword, "|") {
+		if alt = strings.TrimSpace(alt); alt != "" {
+			out = append(out, alt)
+		}
+	}
+	return out
+}
+
+// keywordMatches reports whether a node name contains any keyword
+// alternative, case-insensitively (substring semantics, like a find
+// box — emoji and CJK names work unchanged).
+func keywordMatches(name string, alternatives []string) bool {
+	lower := strings.ToLower(name)
+	for _, alt := range alternatives {
+		if strings.Contains(lower, strings.ToLower(alt)) {
+			return true
+		}
+	}
+	return false
+}
+
+// keywordFilterRegex renders the alternatives as a mihomo `filter`
+// regex with substring semantics, for groups whose members come from
+// providers / include-all instead of an explicit proxies list.
+func keywordFilterRegex(alternatives []string) string {
+	quoted := make([]string, len(alternatives))
+	for i, alt := range alternatives {
+		quoted[i] = regexp.QuoteMeta(alt)
+	}
+	return "(?i)(" + strings.Join(quoted, "|") + ")"
+}
+
+// applyAutoSwitch rewrites the proxy-groups of a rendered document
+// per the auto-switch config. A group whose keyword matches nothing
+// is left untouched — an emptied group would be a dead group.
+func applyAutoSwitch(root *yaml.Node, asw AutoSwitchConfig) {
+	if len(asw.Groups) == 0 {
+		return
+	}
+	groups := mapGet(root, "proxy-groups")
+	if groups == nil || groups.Kind != yaml.SequenceNode {
+		return
+	}
+	for _, g := range groups.Content {
+		if g.Kind != yaml.MappingNode {
+			continue
+		}
+		nameNode := mapGet(g, "name")
+		if nameNode == nil {
+			continue
+		}
+		setting, ok := asw.Groups[nameNode.Value]
+		if !ok || !setting.Enabled {
+			continue
+		}
+		alts := keywordAlternatives(setting.Keyword)
+		if len(alts) == 0 {
+			continue
+		}
+		restricted := false
+		if proxies := mapGet(g, "proxies"); proxies != nil && proxies.Kind == yaml.SequenceNode {
+			matched := make([]*yaml.Node, 0, len(proxies.Content))
+			for _, member := range proxies.Content {
+				if keywordMatches(member.Value, alts) {
+					matched = append(matched, member)
+				}
+			}
+			if len(matched) == 0 {
+				continue
+			}
+			proxies.Content = matched
+			restricted = true
+		}
+		// Members pulled in via providers / include-all are filtered
+		// with mihomo's own filter (substring regex).
+		if mapGet(g, "use") != nil || mapGet(g, "include-all") != nil ||
+			mapGet(g, "include-all-proxies") != nil || mapGet(g, "include-all-providers") != nil {
+			mapSet(g, "filter", strNode(keywordFilterRegex(alts)))
+			restricted = true
+		}
+		if !restricted {
+			continue
+		}
+		// A manual (select) group becomes a url-test group over the
+		// matched members, with the stability option set. A group
+		// that is already automatic keeps its own health-check
+		// tuning; only its membership was restricted above.
+		typ := ""
+		if t := mapGet(g, "type"); t != nil {
+			typ = t.Value
+		}
+		if typ == "" || typ == "select" {
+			mapSet(g, "type", strNode("url-test"))
+			mapSet(g, "url", strNode("https://cp.cloudflare.com/generate_204"))
+			mapSet(g, "expected-status", intNode(204))
+			mapSet(g, "interval", intNode(180))
+			mapSet(g, "timeout", intNode(5000))
+			mapSet(g, "max-failed-times", intNode(3))
+			mapSet(g, "tolerance", intNode(100))
+		}
+	}
+}
+
+func (s *Server) handleGetAutoSwitch(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.loadAutoSwitch())
+}
+
+func (s *Server) handleSetAutoSwitch(w http.ResponseWriter, r *http.Request) {
+	var req AutoSwitchConfig
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	cfg := AutoSwitchConfig{Groups: map[string]AutoSwitchGroup{}}
+	for name, g := range req.Groups {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		// Entries with neither a keyword nor the switch on carry no
+		// information; dropping them keeps the file minimal.
+		if g.Keyword = strings.TrimSpace(g.Keyword); g.Keyword == "" && !g.Enabled {
+			continue
+		}
+		cfg.Groups[name] = g
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := os.WriteFile(s.autoSwitchPath(), out, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Re-apply the active profile so the change is live at once. A
+	// validation failure is reported — the config stays saved so
+	// the offending entry can be fixed.
+	if name := s.activeName(); name != "" {
+		if err := s.activateRendered(name, false, false); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
 // --- TUN mode -----------------------------------------------------------------
 
 // tunStatus reports the dashboard's TunStatus shape from the ACTIVE
@@ -2005,7 +2202,7 @@ func (s *Server) handleTunUninstall(w http.ResponseWriter, r *http.Request) {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections", "extend"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections", "extend", "autoswitch"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -2361,6 +2558,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/control/tun/uninstall", s.handleTunUninstall)
 	mux.HandleFunc("GET /api/control/extend", s.handleGetExtend)
 	mux.HandleFunc("PUT /api/control/extend", s.handleSetExtend)
+	mux.HandleFunc("GET /api/control/autoswitch", s.handleGetAutoSwitch)
+	mux.HandleFunc("PUT /api/control/autoswitch", s.handleSetAutoSwitch)
 
 	// config.js is how the dashboard learns the control token: serving
 	// it dynamically (instead of the static placeholder in the UI

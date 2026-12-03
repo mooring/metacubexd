@@ -55,15 +55,27 @@ const cardGridStyle = computed(() => ({
 // a column selects it; clicking the active column flips direction.
 // Capability columns start with supported-first (DESC) — that's the
 // order you want when scanning for a UDP/XUDP-capable node.
-const sortArrow = (
+//
+// The active column shows no arrow: the sort direction is read off
+// the column name itself — its FIRST letter is bolder for ascending
+// (A-Z), its LAST letter for descending (Z-A).
+const ACTIVE_LETTER_CLASS = 'font-extrabold'
+
+const headerParts = (
+  label: string,
   asc: PROXIES_ORDERING_TYPE,
   desc: PROXIES_ORDERING_TYPE,
-) =>
-  configStore.proxiesOrderingType === asc
-    ? ' ↑'
-    : configStore.proxiesOrderingType === desc
-      ? ' ↓'
-      : ''
+) => {
+  const cur = configStore.proxiesOrderingType
+  const chars = [...label]
+  return {
+    first: chars[0] ?? '',
+    mid: chars.slice(1, -1).join(''),
+    last: chars.length > 1 ? chars[chars.length - 1] : '',
+    firstClass: cur === asc ? ACTIVE_LETTER_CLASS : '',
+    lastClass: cur === desc ? ACTIVE_LETTER_CLASS : '',
+  }
+}
 
 const cycleSort = (
   asc: PROXIES_ORDERING_TYPE,
@@ -74,36 +86,40 @@ const cycleSort = (
   configStore.proxiesOrderingType = cur === asc ? desc : cur === desc ? asc : firstClick
 }
 
-const nameHeader = computed(
-  () =>
-    t('name', 'Name') +
-    sortArrow(PROXIES_ORDERING_TYPE.NAME_ASC, PROXIES_ORDERING_TYPE.NAME_DESC),
+const nameParts = computed(() =>
+  headerParts(
+    t('name', 'Name'),
+    PROXIES_ORDERING_TYPE.NAME_ASC,
+    PROXIES_ORDERING_TYPE.NAME_DESC,
+  ),
 )
-const typeHeader = computed(
-  () =>
-    t('type', 'Type') +
-    sortArrow(PROXIES_ORDERING_TYPE.TYPE_ASC, PROXIES_ORDERING_TYPE.TYPE_DESC),
+const typeParts = computed(() =>
+  headerParts(
+    t('type', 'Type'),
+    PROXIES_ORDERING_TYPE.TYPE_ASC,
+    PROXIES_ORDERING_TYPE.TYPE_DESC,
+  ),
 )
-const udpHeader = computed(
-  () =>
-    t('udp', 'UDP') +
-    sortArrow(PROXIES_ORDERING_TYPE.UDP_ASC, PROXIES_ORDERING_TYPE.UDP_DESC),
+const udpParts = computed(() =>
+  headerParts(
+    t('udp', 'UDP'),
+    PROXIES_ORDERING_TYPE.UDP_ASC,
+    PROXIES_ORDERING_TYPE.UDP_DESC,
+  ),
 )
-const xudpHeader = computed(
-  () =>
-    'XUDP' +
-    sortArrow(
-      PROXIES_ORDERING_TYPE.XUDP_ASC,
-      PROXIES_ORDERING_TYPE.XUDP_DESC,
-    ),
+const xudpParts = computed(() =>
+  headerParts(
+    'XUDP',
+    PROXIES_ORDERING_TYPE.XUDP_ASC,
+    PROXIES_ORDERING_TYPE.XUDP_DESC,
+  ),
 )
-const latencyHeader = computed(
-  () =>
-    t('latency', 'Latency') +
-    sortArrow(
-      PROXIES_ORDERING_TYPE.LATENCY_ASC,
-      PROXIES_ORDERING_TYPE.LATENCY_DESC,
-    ),
+const latencyParts = computed(() =>
+  headerParts(
+    t('latency', 'Latency'),
+    PROXIES_ORDERING_TYPE.LATENCY_ASC,
+    PROXIES_ORDERING_TYPE.LATENCY_DESC,
+  ),
 )
 </script>
 
@@ -163,7 +179,9 @@ const latencyHeader = computed(
               )
             "
           >
-            {{ nameHeader }}
+            <span :class="nameParts.firstClass">{{ nameParts.first }}</span
+            ><span>{{ nameParts.mid }}</span
+            ><span :class="nameParts.lastClass">{{ nameParts.last }}</span>
           </button>
           <button
             type="button"
@@ -176,7 +194,9 @@ const latencyHeader = computed(
               )
             "
           >
-            {{ typeHeader }}
+            <span :class="typeParts.firstClass">{{ typeParts.first }}</span
+            ><span>{{ typeParts.mid }}</span
+            ><span :class="typeParts.lastClass">{{ typeParts.last }}</span>
           </button>
           <button
             type="button"
@@ -190,7 +210,9 @@ const latencyHeader = computed(
               )
             "
           >
-            {{ udpHeader }}
+            <span :class="udpParts.firstClass">{{ udpParts.first }}</span
+            ><span>{{ udpParts.mid }}</span
+            ><span :class="udpParts.lastClass">{{ udpParts.last }}</span>
           </button>
           <button
             type="button"
@@ -204,7 +226,9 @@ const latencyHeader = computed(
               )
             "
           >
-            {{ xudpHeader }}
+            <span :class="xudpParts.firstClass">{{ xudpParts.first }}</span
+            ><span>{{ xudpParts.mid }}</span
+            ><span :class="xudpParts.lastClass">{{ xudpParts.last }}</span>
           </button>
           <button
             type="button"
@@ -217,7 +241,11 @@ const latencyHeader = computed(
               )
             "
           >
-            {{ latencyHeader }}
+            <span :class="latencyParts.firstClass">{{
+              latencyParts.first
+            }}</span
+            ><span>{{ latencyParts.mid }}</span
+            ><span :class="latencyParts.lastClass">{{ latencyParts.last }}</span>
           </button>
         </div>
         <slot />

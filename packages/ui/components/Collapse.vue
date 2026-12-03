@@ -57,9 +57,10 @@ const cardGridStyle = computed(() => ({
 // order you want when scanning for a UDP/XUDP-capable node.
 //
 // The active column shows no arrow: the sort direction is read off
-// the column name itself — its FIRST letter is bolder for ascending
-// (A-Z), its LAST letter for descending (Z-A).
-const ACTIVE_LETTER_CLASS = 'font-extrabold'
+// the column name itself — its FIRST letter is bolder with a yellow
+// background for ascending (A-Z), its LAST letter for descending
+// (Z-A).
+const ACTIVE_LETTER_CLASS = 'bg-yellow-300 font-extrabold text-black'
 
 const headerParts = (
   label: string,

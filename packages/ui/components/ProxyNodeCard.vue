@@ -76,9 +76,8 @@ const scoreColorClass = computed(() => {
 })
 
 const {
+  node,
   proxyType,
-  isUDP,
-  specialTypes,
   isTesting,
   stabilityBar,
   historyReversed,
@@ -256,14 +255,6 @@ function handleLatencyTest() {
     >
       <!-- Top-edge light catch (subtle highlight) -->
       <span aria-hidden="true" class="proxy-card__highlight" />
-      <!-- UDP indicator -->
-      <div
-        v-if="isUDP"
-        class="absolute -top-1 -right-1 z-1 flex size-4 items-center justify-center rounded-full bg-info text-[0.625rem] font-bold text-info-content"
-      >
-        U
-      </div>
-
       <!-- Recommended badge -->
       <div
         v-if="isRecommended"
@@ -292,8 +283,25 @@ function handleLatencyTest() {
 
         <div class="flex items-end justify-between gap-1">
           <div class="flex flex-col gap-0.5">
-            <div class="text-xs font-semibold uppercase opacity-75">
-              {{ proxyType }}
+            <div class="flex items-center gap-1">
+              <span class="text-xs font-semibold uppercase opacity-75">
+                {{ proxyType }}
+              </span>
+              <span
+                v-if="node?.udp"
+                class="rounded bg-info px-1 py-px text-[0.5625rem] font-bold text-info-content"
+                >UDP</span
+              >
+              <span
+                v-if="node?.xudp"
+                class="rounded bg-info px-1 py-px text-[0.5625rem] font-bold text-info-content"
+                >XUDP</span
+              >
+              <span
+                v-if="node?.tfo"
+                class="rounded bg-info px-1 py-px text-[0.5625rem] font-bold text-info-content"
+                >TFO</span
+              >
             </div>
             <!-- Score display -->
             <div
@@ -354,10 +362,24 @@ function handleLatencyTest() {
           </h2>
 
           <div
-            v-if="specialTypes"
-            class="w-full text-center text-xs uppercase opacity-80"
+            v-if="node?.udp || node?.xudp || node?.tfo"
+            class="flex w-full flex-wrap items-center justify-center gap-1"
           >
-            ({{ specialTypes }})
+            <span
+              v-if="node?.udp"
+              class="rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
+              >UDP</span
+            >
+            <span
+              v-if="node?.xudp"
+              class="rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
+              >XUDP</span
+            >
+            <span
+              v-if="node?.tfo"
+              class="rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
+              >TFO</span
+            >
           </div>
 
           <!-- Latency Trend Mini Chart -->

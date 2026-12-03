@@ -26,7 +26,6 @@ const { t } = useI18n()
 const {
   node,
   proxyType,
-  specialTypes,
   isTesting,
   stabilityBar,
   historyReversed,
@@ -202,8 +201,25 @@ onBeforeUnmount(() => {
             <ProxyNodeName :name="proxyName" />
           </h2>
 
-          <div v-if="specialTypes" class="w-full text-xs uppercase">
-            ({{ specialTypes }})
+          <div
+            v-if="node?.udp || node?.xudp || node?.tfo"
+            class="flex w-full flex-wrap items-center justify-center gap-1"
+          >
+            <span
+              v-if="node?.udp"
+              class="rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
+              >UDP</span
+            >
+            <span
+              v-if="node?.xudp"
+              class="rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
+              >XUDP</span
+            >
+            <span
+              v-if="node?.tfo"
+              class="rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
+              >TFO</span
+            >
           </div>
 
           <template v-if="historyReversed.length > 0">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IconCircleCheckFilled } from '@tabler/icons-vue'
+import { IconCheck, IconCircleCheckFilled } from '@tabler/icons-vue'
 
 interface Props {
   proxyName: string
@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{ click: [] }>()
 
-const { proxyType, isUDP, runLatencyTest } = useProxyNode(
+const { node, proxyType, runLatencyTest } = useProxyNode(
   () => props.proxyName,
   () => props.testUrl,
   () => props.timeout,
@@ -51,12 +51,13 @@ const { proxyType, isUDP, runLatencyTest } = useProxyNode(
     >
       {{ proxyType }}
     </span>
-    <span class="flex w-8 shrink-0 justify-center">
-      <span
-        v-if="isUDP"
-        class="rounded bg-info px-1 py-0.5 text-[0.625rem] font-semibold text-info-content"
-        >U</span
-      >
+    <span class="flex w-9 shrink-0 justify-center" title="UDP">
+      <IconCheck v-if="node?.udp" class="size-4 text-success" />
+      <span v-else class="text-xs opacity-25">—</span>
+    </span>
+    <span class="flex w-11 shrink-0 justify-center" title="XUDP">
+      <IconCheck v-if="node?.xudp" class="size-4 text-success" />
+      <span v-else class="text-xs opacity-25">—</span>
     </span>
     <span class="flex w-14 shrink-0 justify-end">
       <Latency

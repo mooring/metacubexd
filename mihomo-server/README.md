@@ -95,6 +95,12 @@ from mxserver — no separate agent needed:
   `autoswitch`.
   Unimplemented features (system proxy, WebDAV backup, the visual
   config editor) stay hidden in the UI.
+- Render-time defaults: every rendered config gets `allow-lan: true`,
+  `unified-delay: true` and a TUN block (`enable: true`,
+  `stack: mixed`, plus `auto-route` / `auto-detect-interface` when the
+  block is created) wherever the profile itself does not set the key.
+  Values a profile sets explicitly always win — a stored
+  `tun.enable: false` from the TUN switch stays off.
 - Global rules extend (Clash Verge style): `GET/PUT
   /api/control/extend` manages `<data>/extend.yaml`
   (`{prepend, append, delete}`), applied to every profile when its

@@ -663,6 +663,7 @@ func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig,
 	root := doc.Content[0]
 	mapSet(root, "external-controller", strNode(s.cfg.APIAddr))
 	mapSet(root, "secret", strNode(s.cfg.Secret))
+	applyDefaults(root)
 
 	// Compose the final rule list: global extend prepend, per-profile
 	// override rules, the profile's own rules (minus the extend's
@@ -697,6 +698,39 @@ func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig,
 	}
 	applyAutoSwitch(root, asw)
 	return encodeDoc(doc)
+}
+
+// applyDefaults fills the server's default settings into a rendered
+// config wherever the profile does not set them itself: allow-lan and
+// unified-delay on, TUN device enabled with the mixed stack. A key the
+// profile sets explicitly always wins — in particular a stored
+// tun.enable: false from the dashboard's TUN switch stays off. A
+// profile with no tun block at all gets a complete one (auto-route +
+// auto-detect-interface, same shape the TUN endpoint writes). The
+// stored profile is never modified.
+func applyDefaults(root *yaml.Node) {
+	if mapGet(root, "allow-lan") == nil {
+		mapSet(root, "allow-lan", boolNode(true))
+	}
+	if mapGet(root, "unified-delay") == nil {
+		mapSet(root, "unified-delay", boolNode(true))
+	}
+	tun := mapGet(root, "tun")
+	if tun == nil || tun.Kind != yaml.MappingNode {
+		tun = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		mapSet(root, "tun", tun)
+		mapSet(tun, "enable", boolNode(true))
+		mapSet(tun, "stack", strNode("mixed"))
+		mapSet(tun, "auto-route", boolNode(true))
+		mapSet(tun, "auto-detect-interface", boolNode(true))
+		return
+	}
+	if mapGet(tun, "enable") == nil {
+		mapSet(tun, "enable", boolNode(true))
+	}
+	if mapGet(tun, "stack") == nil {
+		mapSet(tun, "stack", strNode("mixed"))
+	}
 }
 
 // Geodata files mihomo needs in its data dir for GEOIP/GEOSITE rules.

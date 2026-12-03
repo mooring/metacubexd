@@ -27,7 +27,6 @@ export function useProxyNode(
   const node = computed(() => proxiesStore.getNode(toValue(proxyName)))
 
   const proxyType = computed(() => formatProxyType(node.value?.type ?? '', t))
-  const isUDP = computed(() => !!(node.value?.xudp || node.value?.udp))
 
   // Bare joined string (no parens) — templates add their own parens.
   const specialTypes = computed(() => {
@@ -86,7 +85,6 @@ export function useProxyNode(
   return {
     node,
     proxyType,
-    isUDP,
     specialTypes,
     latency,
     latencyColorClass,

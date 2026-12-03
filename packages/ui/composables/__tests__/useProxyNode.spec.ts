@@ -80,7 +80,6 @@ describe('useProxyNode', () => {
     )
 
     expect(vm.proxyType.value).toBe('ss')
-    expect(vm.isUDP.value).toBe(true)
     expect(vm.latency.value).toBe(88)
     expect(vm.latencyColorClass.value).toBe('text-green-600')
     expect(vm.stabilityBar.value).toEqual([{ colorClass: 'text-green-600' }])

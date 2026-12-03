@@ -396,6 +396,75 @@ describe('utils/index', () => {
     })
   })
 
+  describe('sortProxiesByOrderingType - type/udp/xudp', () => {
+    const meta: Record<
+      string,
+      { type: string; udp: boolean; xudp: boolean }
+    > = {
+      'vless-a': { type: 'Vless', udp: true, xudp: true },
+      'hy2-a': { type: 'Hysteria2', udp: true, xudp: false },
+      'ss-a': { type: 'Shadowsocks', udp: false, xudp: false },
+      'trojan-a': { type: 'Trojan', udp: true, xudp: false },
+    }
+    const names = ['vless-a', 'ss-a', 'trojan-a', 'hy2-a']
+    const sort = (orderingType: PROXIES_ORDERING_TYPE) =>
+      sortProxiesByOrderingType({
+        proxyNames: names,
+        orderingType,
+        testUrl: null,
+        getLatencyByName: () => 0,
+        isProxyGroup: () => false,
+        latencyQualityMap: { NOT_CONNECTED: -1, MEDIUM: 300, HIGH: 800 },
+        urlForLatencyTest: 'http://test',
+        getNodeMeta: (name) => meta[name],
+      })
+
+    it('TYPE_ASC sorts by protocol type A-Z', () => {
+      expect(sort(PROXIES_ORDERING_TYPE.TYPE_ASC)).toEqual([
+        'hy2-a',
+        'ss-a',
+        'trojan-a',
+        'vless-a',
+      ])
+    })
+
+    it('TYPE_DESC sorts by protocol type Z-A', () => {
+      expect(sort(PROXIES_ORDERING_TYPE.TYPE_DESC)).toEqual([
+        'vless-a',
+        'trojan-a',
+        'ss-a',
+        'hy2-a',
+      ])
+    })
+
+    it('UDP_DESC puts UDP-capable nodes first, ties by name', () => {
+      expect(sort(PROXIES_ORDERING_TYPE.UDP_DESC)).toEqual([
+        'hy2-a',
+        'trojan-a',
+        'vless-a',
+        'ss-a',
+      ])
+    })
+
+    it('XUDP_DESC puts XUDP-capable nodes first, ties by name', () => {
+      expect(sort(PROXIES_ORDERING_TYPE.XUDP_DESC)).toEqual([
+        'vless-a',
+        'hy2-a',
+        'ss-a',
+        'trojan-a',
+      ])
+    })
+
+    it('XUDP_ASC puts XUDP-incapable nodes first, ties by name', () => {
+      expect(sort(PROXIES_ORDERING_TYPE.XUDP_ASC)).toEqual([
+        'hy2-a',
+        'ss-a',
+        'trojan-a',
+        'vless-a',
+      ])
+    })
+  })
+
   describe('sortProxiesByOrderingType - quality', () => {
     const buildHistory = (latencies: number[], success = true) =>
       latencies.map((l) => ({ latency: l, success, timestamp: Date.now() }))

@@ -291,6 +291,7 @@ export function sortProxiesByOrderingType({
   latencyQualityMap,
   urlForLatencyTest,
   performanceData,
+  getNodeMeta,
 }: {
   proxyNames: string[]
   orderingType: PROXIES_ORDERING_TYPE
@@ -300,6 +301,9 @@ export function sortProxiesByOrderingType({
   latencyQualityMap: LatencyQualityMap
   urlForLatencyTest: string
   performanceData?: Map<string, NodePerformanceData>
+  getNodeMeta?: (
+    name: string,
+  ) => { type?: string; udp?: boolean; xudp?: boolean } | undefined
 }) {
   if (orderingType === PROXIES_ORDERING_TYPE.NATURAL) {
     return proxyNames
@@ -336,6 +340,44 @@ export function sortProxiesByOrderingType({
 
       case PROXIES_ORDERING_TYPE.NAME_DESC:
         return b.localeCompare(a)
+
+      case PROXIES_ORDERING_TYPE.TYPE_ASC: {
+        const d = (getNodeMeta?.(a)?.type ?? '').localeCompare(
+          getNodeMeta?.(b)?.type ?? '',
+        )
+        return d !== 0 ? d : a.localeCompare(b)
+      }
+
+      case PROXIES_ORDERING_TYPE.TYPE_DESC: {
+        const d = (getNodeMeta?.(b)?.type ?? '').localeCompare(
+          getNodeMeta?.(a)?.type ?? '',
+        )
+        return d !== 0 ? d : a.localeCompare(b)
+      }
+
+      case PROXIES_ORDERING_TYPE.UDP_ASC:
+        return (
+          Number(getNodeMeta?.(a)?.udp ?? false) -
+            Number(getNodeMeta?.(b)?.udp ?? false) || a.localeCompare(b)
+        )
+
+      case PROXIES_ORDERING_TYPE.UDP_DESC:
+        return (
+          Number(getNodeMeta?.(b)?.udp ?? false) -
+            Number(getNodeMeta?.(a)?.udp ?? false) || a.localeCompare(b)
+        )
+
+      case PROXIES_ORDERING_TYPE.XUDP_ASC:
+        return (
+          Number(getNodeMeta?.(a)?.xudp ?? false) -
+            Number(getNodeMeta?.(b)?.xudp ?? false) || a.localeCompare(b)
+        )
+
+      case PROXIES_ORDERING_TYPE.XUDP_DESC:
+        return (
+          Number(getNodeMeta?.(b)?.xudp ?? false) -
+            Number(getNodeMeta?.(a)?.xudp ?? false) || a.localeCompare(b)
+        )
 
       case PROXIES_ORDERING_TYPE.QUALITY_ASC: {
         // A node that is unreachable right now must sink to the bottom no matter

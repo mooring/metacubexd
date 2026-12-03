@@ -100,6 +100,12 @@ export enum PROXIES_ORDERING_TYPE {
   NAME_DESC = 'orderName_desc',
   QUALITY_ASC = 'orderQuality_asc',
   QUALITY_DESC = 'orderQuality_desc',
+  TYPE_ASC = 'orderProxyType_asc',
+  TYPE_DESC = 'orderProxyType_desc',
+  UDP_ASC = 'orderUdp_asc',
+  UDP_DESC = 'orderUdp_desc',
+  XUDP_ASC = 'orderXudp_asc',
+  XUDP_DESC = 'orderXudp_desc',
 }
 
 // Order of options in the proxies-page sort control. Single source of truth so
@@ -113,6 +119,12 @@ export const PROXIES_ORDERING_TYPE_ORDER: PROXIES_ORDERING_TYPE[] = [
   PROXIES_ORDERING_TYPE.QUALITY_DESC,
   PROXIES_ORDERING_TYPE.NAME_ASC,
   PROXIES_ORDERING_TYPE.NAME_DESC,
+  PROXIES_ORDERING_TYPE.TYPE_ASC,
+  PROXIES_ORDERING_TYPE.TYPE_DESC,
+  PROXIES_ORDERING_TYPE.UDP_ASC,
+  PROXIES_ORDERING_TYPE.UDP_DESC,
+  PROXIES_ORDERING_TYPE.XUDP_ASC,
+  PROXIES_ORDERING_TYPE.XUDP_DESC,
 ]
 
 export enum RULES_ORDERING_TYPE {

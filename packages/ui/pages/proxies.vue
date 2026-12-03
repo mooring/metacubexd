@@ -263,6 +263,7 @@ function getSortedProxyNames(proxyGroup: ProxyType) {
     latencyQualityMap: configStore.latencyQualityMap,
     urlForLatencyTest: configStore.urlForLatencyTest,
     performanceData: nodeRecommendationStore.performanceData,
+    getNodeMeta: proxiesStore.getNode,
   })
 
   const available = filterProxiesByAvailability({
@@ -290,6 +291,7 @@ function getProviderProxyNames(
     latencyQualityMap: configStore.latencyQualityMap,
     urlForLatencyTest: configStore.urlForLatencyTest,
     performanceData: nodeRecommendationStore.performanceData,
+    getNodeMeta: proxiesStore.getNode,
   })
 
   return filterProxiesByName(sorted, configStore.proxiesGroupNameFilter)

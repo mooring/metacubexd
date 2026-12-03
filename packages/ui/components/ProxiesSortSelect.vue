@@ -22,6 +22,18 @@ function shortLabel(type: PROXIES_ORDERING_TYPE): string {
       return `${t('name')} A-Z`
     case PROXIES_ORDERING_TYPE.NAME_DESC:
       return `${t('name')} Z-A`
+    case PROXIES_ORDERING_TYPE.TYPE_ASC:
+      return `${t('type')} ↑`
+    case PROXIES_ORDERING_TYPE.TYPE_DESC:
+      return `${t('type')} ↓`
+    case PROXIES_ORDERING_TYPE.UDP_ASC:
+      return `${t('udp')} ↑`
+    case PROXIES_ORDERING_TYPE.UDP_DESC:
+      return `${t('udp')} ↓`
+    case PROXIES_ORDERING_TYPE.XUDP_ASC:
+      return `XUDP ↑`
+    case PROXIES_ORDERING_TYPE.XUDP_DESC:
+      return `XUDP ↓`
     default:
       return t('sortDefault')
   }

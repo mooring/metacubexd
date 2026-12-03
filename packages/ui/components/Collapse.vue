@@ -3,6 +3,7 @@ import {
   PROXIES_CARD_SIZE_GAP,
   PROXIES_CARD_SIZE_MIN_WIDTH,
   PROXIES_DISPLAY_MODE,
+  PROXIES_ORDERING_TYPE,
 } from '~/constants'
 
 interface Props {
@@ -48,6 +49,62 @@ const cardGridStyle = computed(() => ({
   gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${PROXIES_CARD_SIZE_MIN_WIDTH[configStore.proxiesCardSize]}px), 1fr))`,
   gap: `${PROXIES_CARD_SIZE_GAP[configStore.proxiesCardSize]}px`,
 }))
+
+// Table-mode column headers double as sort controls for the shared
+// proxies ordering (the same state the sort dropdown drives). Clicking
+// a column selects it; clicking the active column flips direction.
+// Capability columns start with supported-first (DESC) — that's the
+// order you want when scanning for a UDP/XUDP-capable node.
+const sortArrow = (
+  asc: PROXIES_ORDERING_TYPE,
+  desc: PROXIES_ORDERING_TYPE,
+) =>
+  configStore.proxiesOrderingType === asc
+    ? ' ↑'
+    : configStore.proxiesOrderingType === desc
+      ? ' ↓'
+      : ''
+
+const cycleSort = (
+  asc: PROXIES_ORDERING_TYPE,
+  desc: PROXIES_ORDERING_TYPE,
+  firstClick: PROXIES_ORDERING_TYPE = asc,
+) => {
+  const cur = configStore.proxiesOrderingType
+  configStore.proxiesOrderingType = cur === asc ? desc : cur === desc ? asc : firstClick
+}
+
+const nameHeader = computed(
+  () =>
+    t('name', 'Name') +
+    sortArrow(PROXIES_ORDERING_TYPE.NAME_ASC, PROXIES_ORDERING_TYPE.NAME_DESC),
+)
+const typeHeader = computed(
+  () =>
+    t('type', 'Type') +
+    sortArrow(PROXIES_ORDERING_TYPE.TYPE_ASC, PROXIES_ORDERING_TYPE.TYPE_DESC),
+)
+const udpHeader = computed(
+  () =>
+    t('udp', 'UDP') +
+    sortArrow(PROXIES_ORDERING_TYPE.UDP_ASC, PROXIES_ORDERING_TYPE.UDP_DESC),
+)
+const xudpHeader = computed(
+  () =>
+    'XUDP' +
+    sortArrow(
+      PROXIES_ORDERING_TYPE.XUDP_ASC,
+      PROXIES_ORDERING_TYPE.XUDP_DESC,
+    ),
+)
+const latencyHeader = computed(
+  () =>
+    t('latency', 'Latency') +
+    sortArrow(
+      PROXIES_ORDERING_TYPE.LATENCY_ASC,
+      PROXIES_ORDERING_TYPE.LATENCY_DESC,
+    ),
+)
 </script>
 
 <template>
@@ -95,15 +152,73 @@ const cardGridStyle = computed(() => ({
           class="flex min-w-0 items-center gap-2 px-3 pb-1 text-[0.7rem] font-semibold tracking-wide text-base-content/40 uppercase"
         >
           <span class="w-4 shrink-0" />
-          <span class="min-w-0 flex-1">{{ t('name', 'Name') }}</span>
-          <span class="hidden w-16 shrink-0 text-right sm:block">{{
-            t('type', 'Type')
-          }}</span>
-          <span class="w-9 shrink-0 text-center">{{ t('udp', 'UDP') }}</span>
-          <span class="w-11 shrink-0 text-center">XUDP</span>
-          <span class="w-14 shrink-0 text-right">{{
-            t('latency', 'Latency')
-          }}</span>
+          <button
+            type="button"
+            class="min-w-0 flex-1 cursor-pointer text-left hover:text-base-content/80"
+            :title="t('sortBy')"
+            @click="
+              cycleSort(
+                PROXIES_ORDERING_TYPE.NAME_ASC,
+                PROXIES_ORDERING_TYPE.NAME_DESC,
+              )
+            "
+          >
+            {{ nameHeader }}
+          </button>
+          <button
+            type="button"
+            class="hidden w-16 shrink-0 cursor-pointer text-right hover:text-base-content/80 sm:block"
+            :title="t('sortBy')"
+            @click="
+              cycleSort(
+                PROXIES_ORDERING_TYPE.TYPE_ASC,
+                PROXIES_ORDERING_TYPE.TYPE_DESC,
+              )
+            "
+          >
+            {{ typeHeader }}
+          </button>
+          <button
+            type="button"
+            class="w-9 shrink-0 cursor-pointer text-center hover:text-base-content/80"
+            :title="t('sortBy')"
+            @click="
+              cycleSort(
+                PROXIES_ORDERING_TYPE.UDP_ASC,
+                PROXIES_ORDERING_TYPE.UDP_DESC,
+                PROXIES_ORDERING_TYPE.UDP_DESC,
+              )
+            "
+          >
+            {{ udpHeader }}
+          </button>
+          <button
+            type="button"
+            class="w-11 shrink-0 cursor-pointer text-center hover:text-base-content/80"
+            :title="t('sortBy')"
+            @click="
+              cycleSort(
+                PROXIES_ORDERING_TYPE.XUDP_ASC,
+                PROXIES_ORDERING_TYPE.XUDP_DESC,
+                PROXIES_ORDERING_TYPE.XUDP_DESC,
+              )
+            "
+          >
+            {{ xudpHeader }}
+          </button>
+          <button
+            type="button"
+            class="w-14 shrink-0 cursor-pointer text-right hover:text-base-content/80"
+            :title="t('sortBy')"
+            @click="
+              cycleSort(
+                PROXIES_ORDERING_TYPE.LATENCY_ASC,
+                PROXIES_ORDERING_TYPE.LATENCY_DESC,
+              )
+            "
+          >
+            {{ latencyHeader }}
+          </button>
         </div>
         <slot />
       </template>

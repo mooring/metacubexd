@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IconCircleCheckFilled } from '@tabler/icons-vue'
+import { IconCheck, IconCircleCheckFilled } from '@tabler/icons-vue'
 import dayjs from 'dayjs'
 import { getLatencyClassName } from '~/utils'
 
@@ -24,8 +24,8 @@ const configStore = useConfigStore()
 const { t } = useI18n()
 
 const {
+  node,
   proxyType,
-  isUDP,
   specialTypes,
   isTesting,
   stabilityBar,
@@ -148,24 +148,21 @@ onBeforeUnmount(() => {
           <ProxyNodeName :name="proxyName" />
         </span>
 
-        <!-- UDP indicator -->
-        <span
-          v-if="isUDP"
-          class="shrink-0 rounded bg-info px-1.5 py-0.5 text-[0.625rem] font-semibold text-info-content"
-          >U</span
-        >
-
-        <!-- Special types -->
-        <span
-          v-if="specialTypes"
-          class="shrink-0 text-xs uppercase opacity-60"
-        >
-          {{ specialTypes }}
+        <!-- Protocol type -->
+        <span class="w-16 shrink-0 text-xs uppercase opacity-75">
+          {{ proxyType }}
         </span>
 
-        <!-- Proxy type -->
-        <span class="shrink-0 text-xs uppercase opacity-75">
-          {{ proxyType }}
+        <!-- UDP support -->
+        <span class="flex w-9 shrink-0 justify-center" title="UDP">
+          <IconCheck v-if="node?.udp" class="size-4 text-success" />
+          <span v-else class="text-xs opacity-25">—</span>
+        </span>
+
+        <!-- XUDP support -->
+        <span class="flex w-11 shrink-0 justify-center" title="XUDP">
+          <IconCheck v-if="node?.xudp" class="size-4 text-success" />
+          <span v-else class="text-xs opacity-25">—</span>
         </span>
 
         <!-- Latency -->

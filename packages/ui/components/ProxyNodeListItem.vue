@@ -158,13 +158,13 @@ onBeforeUnmount(() => {
         <!-- Special types -->
         <span
           v-if="specialTypes"
-          class="hidden text-xs uppercase opacity-60 sm:inline"
+          class="shrink-0 text-xs uppercase opacity-60"
         >
           {{ specialTypes }}
         </span>
 
         <!-- Proxy type -->
-        <span class="hidden text-xs uppercase opacity-75 sm:inline">
+        <span class="shrink-0 text-xs uppercase opacity-75">
           {{ proxyType }}
         </span>
 

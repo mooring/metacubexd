@@ -99,7 +99,8 @@ const cardGridStyle = computed(() => ({
           <span class="hidden w-16 shrink-0 text-right sm:block">{{
             t('type', 'Type')
           }}</span>
-          <span class="w-8 shrink-0 text-center">{{ t('udp', 'UDP') }}</span>
+          <span class="w-9 shrink-0 text-center">{{ t('udp', 'UDP') }}</span>
+          <span class="w-11 shrink-0 text-center">XUDP</span>
           <span class="w-14 shrink-0 text-right">{{
             t('latency', 'Latency')
           }}</span>

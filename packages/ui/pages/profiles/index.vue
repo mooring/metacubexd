@@ -271,10 +271,17 @@ const onRefresh = (id: string) =>
   withBusy(`refresh:${id}`, () => refreshRemote(id))
 
 // Refresh + apply: re-fetch the subscription and re-compose + restart so the
-// new nodes actually route (#2108). Separate from onRefresh, which only updates
-// storage. refreshAndApply toasts its own success/failure.
+// new nodes actually route (#2108). refreshAndApply toasts its own
+// success/failure.
 const onRefreshAndApply = (id: string) =>
   withBusy(`refresh-apply:${id}`, () => refreshAndApply(id))
+
+// One refresh button per card. For the ACTIVE profile a refresh also
+// applies — a stored-but-not-applied refresh leaves the running config
+// stale, which reads as "refresh didn't work". For any other profile a
+// refresh only updates storage, so it never hijacks the running one.
+const onRefreshButton = (p: ProfileMeta) =>
+  p.id === activeBaseId.value ? onRefreshAndApply(p.id) : onRefresh(p.id)
 
 // Preset auto-update intervals (minutes). 0 disables; the AIO server scheduler
 // refreshes remote profiles whose interval has elapsed and re-activates the
@@ -500,19 +507,12 @@ const onRenameSubmit = () => {
               v-if="p.type === 'remote'"
               class="btn-xs"
               :icon="IconRefresh"
-              :loading="isBusy(`refresh:${p.id}`)"
-              @click="onRefresh(p.id)"
+              :loading="
+                isBusy(`refresh:${p.id}`) || isBusy(`refresh-apply:${p.id}`)
+              "
+              @click="onRefreshButton(p)"
             >
               {{ t('profilesRefresh') }}
-            </Button>
-            <Button
-              v-if="p.type === 'remote'"
-              class="btn-success btn-xs"
-              :icon="IconRefresh"
-              :loading="isBusy(`refresh-apply:${p.id}`)"
-              @click="onRefreshAndApply(p.id)"
-            >
-              {{ t('profilesRefreshAndApply') }}
             </Button>
             <Button
               class="btn-xs"

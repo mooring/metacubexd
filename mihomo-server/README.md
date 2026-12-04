@@ -185,9 +185,12 @@ make install-server   # build + install mxserver
   `CONTROL_TOKEN` / `CLASH_SECRET` and `MX_ADDR=:8081`, mode 600,
   never overwritten on reinstall. The `CLASH_SECRET` in it is the
   dashboard password.
-- the init service for the detected init system: systemd
-  (`/etc/systemd/system/mxserver.service`) or OpenRC on Alpine
-  (`/etc/init.d/mxserver`).
+- the init service for the detected platform: systemd
+  (`/etc/systemd/system/mxserver.service`), OpenRC on Alpine
+  (`/etc/init.d/mxserver`), or launchd on macOS
+  (`/Library/LaunchDaemons/com.metacubexd.mxserver.plist`, rendered
+  from `mxserver.plist` in this directory with the paths and the
+  tokens from `mxserver.env` baked in, mode 600).
 
 Then enable it:
 
@@ -196,22 +199,34 @@ Then enable it:
 sudo systemctl enable --now mxserver
 # Alpine / OpenRC
 sudo rc-update add mxserver default && sudo rc-service mxserver start
+# macOS / launchd
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.metacubexd.mxserver.plist
 ```
 
 Paths are overridable: `make install-server PREFIX=/usr
 STATE_DIR=/srv/mxserver`, and `DESTDIR=<dir>` stages the whole
-layout (both unit files included) without touching the init system.
+layout (the platform's service file included) without touching
+the init system.
 `make uninstall-server` removes the binaries, UI and service files
 but keeps `data/`, `profiles/` and `mxserver.env`.
 
-## systemd / OpenRC
+## systemd / OpenRC / launchd
 
-The unit files (`mxserver.service`, `mxserver.openrc`) assume the
-installed layout above: binaries in `/usr/local/bin`, state in
-`/var/lib/mihomo-server`, tokens in
+The unit files (`mxserver.service`, `mxserver.openrc`,
+`mxserver.plist`) assume the installed layout above: binaries in
+`/usr/local/bin`, state in `/var/lib/mihomo-server`, tokens in
 `/var/lib/mihomo-server/mxserver.env` (mode 600). To run a service
 by hand from a checkout instead, copy the unit, adjust the paths,
 and point `EnvironmentFile` / the env source at your own env file.
+
+On macOS the service is controlled with launchctl (the plist label
+is `com.metacubexd.mxserver`): `bootstrap system <plist>` starts
+it, `kickstart -k system/com.metacubexd.mxserver` restarts it,
+`bootout system/com.metacubexd.mxserver` stops and unloads it.
+`make uninstall-server` boots the daemon out before removing the
+plist. The plist is re-rendered from `mxserver.env` on every
+install, so token changes in the env file take effect on reinstall
+followed by a kickstart.
 
 ## Security notes
 

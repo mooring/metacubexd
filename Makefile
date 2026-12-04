@@ -53,6 +53,7 @@ run: server ## Build and run the Go server (fetches missing assets first)
 PREFIX    ?= /usr/local
 STATE_DIR ?= /var/lib/mihomo-server
 DESTDIR   ?=
+UNAME_S   := $(shell uname -s)
 
 install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bin, UI + geodata + state to $(STATE_DIR), init service)
 	@test -f $(SERVER_DIR)/bin/mihomo || $(MAKE) assets
@@ -76,7 +77,18 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 		} > $(DESTDIR)$(STATE_DIR)/mxserver.env; \
 		echo "env: created $(STATE_DIR)/mxserver.env (0600) - CLASH_SECRET in it is the dashboard password"; \
 	else echo "env: keeping existing $(STATE_DIR)/mxserver.env"; fi
-	@if [ -n "$(DESTDIR)" ]; then \
+	@if [ "$(UNAME_S)" = "Darwin" ]; then \
+		env_file=$(DESTDIR)$(STATE_DIR)/mxserver.env; \
+		mx_addr=$$(grep '^MX_ADDR=' $$env_file | cut -d= -f2-); \
+		ctl_token=$$(grep '^CONTROL_TOKEN=' $$env_file | cut -d= -f2-); \
+		clash_secret=$$(grep '^CLASH_SECRET=' $$env_file | cut -d= -f2-); \
+		install -d $(DESTDIR)/Library/LaunchDaemons; \
+		sed -e "s|__PREFIX__|$(PREFIX)|g" -e "s|__STATE_DIR__|$(STATE_DIR)|g" -e "s|__MX_ADDR__|$$mx_addr|g" -e "s|__CONTROL_TOKEN__|$$ctl_token|g" -e "s|__CLASH_SECRET__|$$clash_secret|g" $(SERVER_DIR)/mxserver.plist > $(DESTDIR)/Library/LaunchDaemons/com.metacubexd.mxserver.plist; \
+		chmod 0600 $(DESTDIR)/Library/LaunchDaemons/com.metacubexd.mxserver.plist; \
+		if [ -n "$(DESTDIR)" ]; then echo "service: staged launchd plist under $(DESTDIR)/Library/LaunchDaemons (DESTDIR set, nothing loaded)"; \
+		else echo "service: launchd plist installed - start with: sudo launchctl bootstrap system /Library/LaunchDaemons/com.metacubexd.mxserver.plist"; \
+		echo "         restart: sudo launchctl kickstart -k system/com.metacubexd.mxserver | stop: sudo launchctl bootout system/com.metacubexd.mxserver"; fi; \
+	elif [ -n "$(DESTDIR)" ]; then \
 		install -d $(DESTDIR)/etc/systemd/system $(DESTDIR)/etc/init.d; \
 		install -m 0644 $(SERVER_DIR)/mxserver.service $(DESTDIR)/etc/systemd/system/mxserver.service; \
 		install -m 0755 $(SERVER_DIR)/mxserver.openrc $(DESTDIR)/etc/init.d/mxserver; \
@@ -94,11 +106,12 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 	@echo "installed: $(PREFIX)/bin/mxserver, $(PREFIX)/bin/mihomo, UI + state under $(STATE_DIR)"
 
 uninstall-server: ## Remove the system install (binaries, UI, service; keeps $(STATE_DIR) data, profiles and env)
+	@if [ -z "$(DESTDIR)" ] && [ "$(UNAME_S)" = "Darwin" ]; then launchctl bootout system/com.metacubexd.mxserver 2>/dev/null || true; fi
 	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl disable --now mxserver 2>/dev/null || true; fi
 	@if [ -z "$(DESTDIR)" ] && [ -x /sbin/openrc-run ]; then rc-service mxserver stop 2>/dev/null || true; rc-update del mxserver default 2>/dev/null || true; fi
 	rm -f $(DESTDIR)$(PREFIX)/bin/mxserver $(DESTDIR)$(PREFIX)/bin/mihomo
 	rm -rf $(DESTDIR)$(STATE_DIR)/ui
-	rm -f $(DESTDIR)/etc/systemd/system/mxserver.service $(DESTDIR)/etc/init.d/mxserver
+	rm -f $(DESTDIR)/etc/systemd/system/mxserver.service $(DESTDIR)/etc/init.d/mxserver $(DESTDIR)/Library/LaunchDaemons/com.metacubexd.mxserver.plist
 	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 	@echo "removed binaries, UI and service files; kept $(STATE_DIR)/data, $(STATE_DIR)/profiles and mxserver.env"
 

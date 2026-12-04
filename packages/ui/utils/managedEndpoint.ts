@@ -20,6 +20,22 @@ function normalizedUrl(value: string): string | null {
   }
 }
 
+function isLoopbackHost(host: string): boolean {
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+}
+
+function isPrivateIPv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host)
+  if (!m) return false
+  const a = Number(m[1])
+  const b = Number(m[2])
+  return (
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254)
+  )
+}
 function matchesEndpoint(endpoint: Connection, managed: Connection): boolean {
   const url = normalizedUrl(endpoint.url)
   return (
@@ -60,18 +76,31 @@ export function createManagedEndpointCheck(
     try {
       const controller = new URL(`http://${state.externalController}`)
       if (controller.hostname === '0.0.0.0' || controller.hostname === '[::]') {
-        // The supervisor binds the controller on all interfaces, so
-        // the user may legitimately reach it through any of the
-        // machine's own addresses — loopback in one tab, the LAN IP
-        // in another. Adopt the endpoint's hostname: the port and
-        // the supervisor-issued secret (compared in matchesEndpoint)
-        // are the actual proof this endpoint is the managed kernel.
-        controller.hostname = new URL(endpoint.url).hostname
+        controller.hostname = new URL(window.location.origin).hostname
       }
-      return matchesEndpoint(endpoint, {
-        url: controller.href,
-        secret: state.secret,
-      })
+      if (
+        matchesEndpoint(endpoint, {
+          url: controller.href,
+          secret: state.secret,
+        })
+      )
+        return true
+      // Same-machine aliases: the supervisor's kernel answers on every
+      // local interface, so an endpoint that reaches this machine via
+      // another of its own addresses is still the managed kernel —
+      // a loopback endpoint always denotes the browser's own machine,
+      // and when the page itself is loopback the browser is running
+      // ON the managed machine, so its private/LAN addresses are the
+      // machine's too. Port and the supervisor-issued secret must
+      // still match exactly; a public remote host is never accepted.
+      if (endpoint.secret !== state.secret) return false
+      const ep = new URL(endpoint.url)
+      if (ep.port !== controller.port) return false
+      if (isLoopbackHost(ep.hostname)) return true
+      return (
+        isLoopbackHost(new URL(window.location.origin).hostname) &&
+        isPrivateIPv4(ep.hostname)
+      )
     } catch {
       // Proxies with an unprovable public address remain usable for live
       // changes; do not risk persisting them to an unrelated local profile.

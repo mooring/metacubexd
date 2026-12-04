@@ -22,6 +22,12 @@ describe('createManagedEndpointCheck', () => {
     ).resolves.toBe(true)
   })
 
+  it('rejects a public remote endpoint even with the managed secret', async () => {
+    await expect(
+      check()({ url: 'http://remote.example.invalid:9090', secret: 's3cret' }),
+    ).resolves.toBe(false)
+  })
+
   it('rejects a wrong secret', async () => {
     await expect(
       check()({ url: 'http://127.0.0.1:9090', secret: 'other' }),

@@ -527,6 +527,65 @@ const ProxyGroupProtocolFilter = defineComponent({
     const selected = computed(
       () => configStore.proxyGroupFilterOptions[props.proxyGroup.name] ?? [],
     )
+    // The popup lists only what this group actually contains:
+    // capabilities at least one member carries, and the member
+    // types present — not the full static option list. Group and
+    // builtin pseudo-types are not protocols and never appear.
+    const presentOptions = computed(() => {
+      const caps = new Set<string>()
+      const types = new Map<string, string>()
+      for (const name of props.proxyGroup.all ?? []) {
+        const node = proxiesStore.getNode(name)
+        if (!node) continue
+        if (node.udp) caps.add('udp')
+        if (node.xudp) caps.add('xudp')
+        if (node.tfo) caps.add('tfo')
+        const lt = (node.type ?? '').toLowerCase()
+        if (
+          lt &&
+          ![
+            'selector',
+            'urltest',
+            'fallback',
+            'loadbalance',
+            'relay',
+            'direct',
+            'reject',
+            'reject-drop',
+            'pass',
+            'compatible',
+          ].includes(lt)
+        ) {
+          types.set(`type:${lt}`, node.type ?? lt)
+        }
+      }
+      const known = new Map(
+        PROXY_FILTER_TYPES.map((o) => [o.value, o.label] as const),
+      )
+      const order = new Map(
+        PROXY_FILTER_TYPES.map((o, i) => [o.value, i] as const),
+      )
+      const typeOpts = [...types.entries()]
+        .map(([value, raw]) => ({
+          value,
+          label: known.get(value) ?? raw,
+        }))
+        .sort(
+          (a, b) =>
+            (order.get(a.value) ?? 99) - (order.get(b.value) ?? 99) ||
+            a.label.localeCompare(b.label),
+        )
+      return {
+        capOpts: PROXY_FILTER_CAPABILITIES.filter((o) => caps.has(o.value)),
+        typeOpts,
+      }
+    })
+    const clear = () => {
+      configStore.proxyGroupFilterOptions = {
+        ...configStore.proxyGroupFilterOptions,
+        [props.proxyGroup.name]: [],
+      }
+    }
     const toggle = (value: string, on: boolean) => {
       const cur =
         configStore.proxyGroupFilterOptions[props.proxyGroup.name] ?? []
@@ -554,8 +613,10 @@ const ProxyGroupProtocolFilter = defineComponent({
           h('span', {}, opt.label),
         ],
       )
-    return () =>
-      h(
+    return () => {
+      const { capOpts, typeOpts } = presentOptions.value
+      if (capOpts.length === 0 && typeOpts.length === 0) return null
+      return h(
         'div',
         {
           class: 'group/pf relative shrink-0',
@@ -586,23 +647,31 @@ const ProxyGroupProtocolFilter = defineComponent({
               'data-proxy-group': props.proxyGroup.name,
             },
             [
-              h(
-                'div',
-                { class: 'flex flex-col' },
-                PROXY_FILTER_CAPABILITIES.map(optionRow),
-              ),
-              h('div', {
-                class: 'my-1.5 border-t border-base-content/8',
-              }),
-              h(
-                'div',
-                { class: 'flex flex-col' },
-                PROXY_FILTER_TYPES.map(optionRow),
-              ),
+              capOpts.length > 0 &&
+                h('div', { class: 'flex flex-col' }, capOpts.map(optionRow)),
+              capOpts.length > 0 &&
+                typeOpts.length > 0 &&
+                h('div', { class: 'my-1.5 border-t border-base-content/8' }),
+              typeOpts.length > 0 &&
+                h('div', { class: 'flex flex-col' }, typeOpts.map(optionRow)),
+              selected.value.length > 0 &&
+                h('div', { class: 'my-1.5 border-t border-base-content/8' }),
+              selected.value.length > 0 &&
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class:
+                      'w-full rounded-md px-1.5 py-1 text-left text-sm text-base-content/60 transition-colors hover:bg-base-content/5 hover:text-base-content',
+                    onClick: () => clear(),
+                  },
+                  t('clear'),
+                ),
             ],
           ),
         ],
       )
+    }
   },
 })
 

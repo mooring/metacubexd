@@ -327,7 +327,7 @@ func (k *Kernel) Start() error {
 // against crediting an orphan's answer to a child that is about to
 // die on the bind.
 func (k *Kernel) waitReady(done chan struct{}) error {
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		select {
 		case <-done:
@@ -343,7 +343,7 @@ func (k *Kernel) waitReady(done chan struct{}) error {
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("kernel did not answer on %s within 15s — %s", k.apiAddr, k.logTail())
+			return fmt.Errorf("kernel did not answer on %s within 30s — %s", k.apiAddr, k.logTail())
 		}
 		time.Sleep(120 * time.Millisecond)
 	}
@@ -2503,7 +2503,12 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, s.kernelState())
 		return
 	}
-	if err := s.activateRendered(name, true, false); err != nil {
+	// Only a tun section genuinely needs a process restart (the
+	// interface must be recreated); every other section hot-reloads
+	// in place. A full restart here made plain config saves fail
+	// with 422 whenever the kernel was slow to come back, even
+	// though the value was already persisted to the profile.
+	if err := s.activateRendered(name, req.Key == "tun", false); err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}

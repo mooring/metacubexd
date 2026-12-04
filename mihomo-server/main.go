@@ -646,7 +646,7 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.renderContent(raw, s.readOverrides(name), s.loadExtend(), s.loadAutoSwitch())
+	out, err := s.renderContent(raw, s.readOverrides(name), s.loadExtend(), s.loadAutoSwitch(), s.loadConfigOverrides())
 	if err != nil {
 		return nil, fmt.Errorf("profile %s: %w", name, err)
 	}
@@ -655,12 +655,26 @@ func (s *Server) buildConfig(name string) ([]byte, error) {
 
 // renderContent injects the controller address/secret into a config
 // document and prepends any override rules.
-func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig, asw AutoSwitchConfig) ([]byte, error) {
+func (s *Server) renderContent(raw []byte, overrides []string, ext ExtendConfig, asw AutoSwitchConfig, cfgOverrides map[string]any) ([]byte, error) {
 	doc, err := parseDoc(raw)
 	if err != nil {
 		return nil, err
 	}
 	root := doc.Content[0]
+	// Global config-page settings overwrite the profile's own values
+	// for the same keys, on every profile. The controller/secret
+	// injection below runs after this, so those stay server-owned
+	// even if a 'secret' key was saved into the overrides.
+	keys := make([]string, 0, len(cfgOverrides))
+	for k := range cfgOverrides {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if err := applySectionValue(root, k, cfgOverrides[k]); err != nil {
+			return nil, fmt.Errorf("config override %q: %w", k, err)
+		}
+	}
 	mapSet(root, "external-controller", strNode(s.cfg.APIAddr))
 	mapSet(root, "secret", strNode(s.cfg.Secret))
 	applyDefaults(root)
@@ -877,7 +891,7 @@ rules: []
 // data/config.yaml (validated, atomically swapped; the .bak rollback
 // copy is not rotated — activation owns it).
 func (s *Server) renderBootstrap() {
-	out, err := s.renderContent([]byte(bootstrapProfile), nil, ExtendConfig{}, AutoSwitchConfig{})
+	out, err := s.renderContent([]byte(bootstrapProfile), nil, ExtendConfig{}, AutoSwitchConfig{}, s.loadConfigOverrides())
 	if err != nil {
 		log.Printf("render bootstrap: %v", err)
 		return
@@ -1593,7 +1607,7 @@ func (s *Server) handleKernelRollback(w http.ResponseWriter, r *http.Request) {
 // handleKernelRecover resets the running config to a minimal direct-only
 // one — the last-resort escape hatch when even the backup is bad.
 func (s *Server) handleKernelRecover(w http.ResponseWriter, r *http.Request) {
-	out, err := s.renderContent([]byte(minimalProfile), nil, ExtendConfig{}, AutoSwitchConfig{})
+	out, err := s.renderContent([]byte(minimalProfile), nil, ExtendConfig{}, AutoSwitchConfig{}, map[string]any{})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -1973,6 +1987,114 @@ func (s *Server) handleSetExtend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ext)
 }
 
+// --- global config overrides (config-page settings) --------------------------
+
+// The dashboard's Config page edits mihomo settings (mode, ports,
+// dns, sniffer, tun, ...). Those are the operator's settings, not a
+// subscription's: they are stored globally in
+// <data>/config-overrides.yaml and applied OVER every profile at
+// render time, so they survive profile switches, subscription
+// refreshes, config reloads and kernel restarts. Values are keyed
+// by top-level config key; map values merge key-by-key (a null
+// sub-value clears that sub-key), a null value clears the key.
+
+func (s *Server) configOverridesPath() string {
+	return filepath.Join(s.cfg.DataDir, "config-overrides.yaml")
+}
+
+// loadConfigOverrides reads the global store. A missing file is an
+// empty store; a malformed one is logged and ignored so a bad edit
+// cannot take every profile's activation down with it.
+func (s *Server) loadConfigOverrides() map[string]any {
+	out := map[string]any{}
+	b, err := os.ReadFile(s.configOverridesPath())
+	if err != nil {
+		return out
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(b, &parsed); err != nil {
+		log.Printf("config-overrides: ignoring malformed %s: %v", s.configOverridesPath(), err)
+		return out
+	}
+	for k, v := range parsed {
+		out[k] = v
+	}
+	return out
+}
+
+func (s *Server) saveConfigOverrides(m map[string]any) error {
+	out, err := yaml.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.configOverridesPath(), out, 0o644)
+}
+
+// setConfigOverride merges one key into the global store, with the
+// same semantics applySectionValue applies at render time.
+func (s *Server) setConfigOverride(key string, value any) error {
+	m := s.loadConfigOverrides()
+	if value == nil {
+		delete(m, key)
+	} else if obj, isObj := value.(map[string]any); isObj {
+		cur, _ := m[key].(map[string]any)
+		if cur == nil {
+			cur = map[string]any{}
+		}
+		for k, v := range obj {
+			if v == nil {
+				delete(cur, k)
+			} else {
+				cur[k] = v
+			}
+		}
+		m[key] = cur
+	} else {
+		m[key] = value
+	}
+	return s.saveConfigOverrides(m)
+}
+
+// applySectionValue sets one top-level key on a config document:
+// map values merge into an existing mapping key-by-key (a null
+// sub-value clears that sub-key — the config page persists the same
+// PARTIAL value it hot-applied, so replacing the whole section
+// would drop sibling fields); scalars and arrays replace; a null
+// value deletes the key.
+func applySectionValue(root *yaml.Node, key string, value any) error {
+	if value == nil {
+		mapDelete(root, key)
+		return nil
+	}
+	if obj, isObj := value.(map[string]any); isObj {
+		if existing := mapGet(root, key); existing != nil && existing.Kind == yaml.MappingNode {
+			keys := make([]string, 0, len(obj))
+			for k := range obj {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if obj[k] == nil {
+					mapDelete(existing, k)
+					continue
+				}
+				child, err := jsonToYAML(obj[k])
+				if err != nil {
+					return err
+				}
+				mapSet(existing, k, child)
+			}
+			return nil
+		}
+	}
+	node, err := jsonToYAML(value)
+	if err != nil {
+		return err
+	}
+	mapSet(root, key, node)
+	return nil
+}
+
 // --- per-group auto-switch (keyword-driven) ----------------------------------
 
 // AutoSwitchConfig maps a proxy-group name to its auto-switch setting.
@@ -2175,19 +2297,20 @@ func (s *Server) handleSetAutoSwitch(w http.ResponseWriter, r *http.Request) {
 // means the active config enables the tun device.
 func (s *Server) tunStatus() map[string]any {
 	st := map[string]any{"enabled": false, "mode": "sidecar"}
-	name := s.activeName()
-	if name == "" {
-		return st
+	// Effective tun: the active profile's block with the global
+	// config override merged over it.
+	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	if name := s.activeName(); name != "" {
+		if raw, err := os.ReadFile(s.profilePath(name)); err == nil {
+			if doc, err := parseDoc(raw); err == nil {
+				root = doc.Content[0]
+			}
+		}
 	}
-	raw, err := os.ReadFile(s.profilePath(name))
-	if err != nil {
-		return st
+	if ov, has := s.loadConfigOverrides()["tun"]; has {
+		applySectionValue(root, "tun", ov) //nolint:errcheck
 	}
-	doc, err := parseDoc(raw)
-	if err != nil {
-		return st
-	}
-	tun := mapGet(doc.Content[0], "tun")
+	tun := mapGet(root, "tun")
 	if tun == nil || tun.Kind != yaml.MappingNode {
 		return st
 	}
@@ -2201,47 +2324,42 @@ func (s *Server) tunStatus() map[string]any {
 	return st
 }
 
-// setTun writes enable/stack into the active profile's tun block and
-// re-applies the config with a forced kernel restart (a hot reload
-// does not reliably re-create the tun interface). A fresh tun block
-// gets the defaults that make it actually capture traffic on a
-// server; an existing block keeps its other settings untouched.
+// setTun writes enable/stack into the global config overrides' tun
+// block (so the setting holds for every profile) and re-applies the
+// active profile with a forced kernel restart (a hot reload does
+// not reliably re-create the tun interface). When neither the
+// profile nor the overrides have a tun block at all, the stored
+// block is completed with the defaults that make it actually
+// capture traffic; otherwise only the given fields change.
 func (s *Server) setTun(enabled bool, stack *string) error {
 	name := s.activeName()
 	if name == "" {
 		return fmt.Errorf("no active profile: import and activate one first")
 	}
-	raw, err := os.ReadFile(s.profilePath(name))
-	if err != nil {
-		return err
-	}
-	doc, err := parseDoc(raw)
-	if err != nil {
-		return err
-	}
-	root := doc.Content[0]
-	tun := mapGet(root, "tun")
-	fresh := tun == nil || tun.Kind != yaml.MappingNode
-	if fresh {
-		tun = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		mapSet(root, "tun", tun)
-	}
-	mapSet(tun, "enable", boolNode(enabled))
-	if stack != nil && *stack != "" {
-		mapSet(tun, "stack", strNode(strings.ToLower(*stack)))
-	}
-	if fresh {
-		if mapGet(tun, "stack") == nil {
-			mapSet(tun, "stack", strNode("mixed"))
+	overrides := s.loadConfigOverrides()
+	tunMap, _ := overrides["tun"].(map[string]any)
+	hasBlock := tunMap != nil
+	if !hasBlock {
+		if raw, err := os.ReadFile(s.profilePath(name)); err == nil {
+			if doc, err := parseDoc(raw); err == nil {
+				hasBlock = mapGet(doc.Content[0], "tun") != nil
+			}
 		}
-		mapSet(tun, "auto-route", boolNode(true))
-		mapSet(tun, "auto-detect-interface", boolNode(true))
+		tunMap = map[string]any{}
 	}
-	out, err := encodeDoc(doc)
-	if err != nil {
-		return err
+	tunMap["enable"] = enabled
+	if stack != nil && *stack != "" {
+		tunMap["stack"] = strings.ToLower(*stack)
 	}
-	if err := os.WriteFile(s.profilePath(name), out, 0o644); err != nil {
+	if !hasBlock {
+		if _, ok := tunMap["stack"]; !ok {
+			tunMap["stack"] = "mixed"
+		}
+		tunMap["auto-route"] = true
+		tunMap["auto-detect-interface"] = true
+	}
+	overrides["tun"] = tunMap
+	if err := s.saveConfigOverrides(overrides); err != nil {
 		return err
 	}
 	return s.activateRendered(name, true, false)
@@ -2284,7 +2402,7 @@ func (s *Server) handleTunUninstall(w http.ResponseWriter, r *http.Request) {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections", "extend", "autoswitch"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "autoswitch"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -2336,32 +2454,38 @@ func (s *Server) handleGetConfigSection(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid section key %q", key))
 		return
 	}
-	name := s.activeName()
-	if name == "" {
-		writeJSON(w, http.StatusOK, nil)
+	// The effective value: the active profile's section with the
+	// global config override merged over it — what the kernel
+	// actually runs and what the Config page should show.
+	var base any
+	if name := s.activeName(); name != "" {
+		if raw, err := os.ReadFile(s.profilePath(name)); err == nil {
+			if doc, err := parseDoc(raw); err == nil {
+				if node := mapGet(doc.Content[0], key); node != nil {
+					node.Decode(&base) //nolint:errcheck
+				}
+			}
+		}
+	}
+	ov, has := s.loadConfigOverrides()[key]
+	if !has {
+		writeJSON(w, http.StatusOK, base)
 		return
 	}
-	raw, err := os.ReadFile(s.profilePath(name))
-	if err != nil {
-		writeJSON(w, http.StatusOK, nil)
+	baseMap, baseIsMap := base.(map[string]any)
+	ovMap, ovIsMap := ov.(map[string]any)
+	if baseIsMap && ovIsMap {
+		merged := make(map[string]any, len(baseMap)+len(ovMap))
+		for k, v := range baseMap {
+			merged[k] = v
+		}
+		for k, v := range ovMap {
+			merged[k] = v
+		}
+		writeJSON(w, http.StatusOK, merged)
 		return
 	}
-	doc, err := parseDoc(raw)
-	if err != nil {
-		writeJSON(w, http.StatusOK, nil)
-		return
-	}
-	node := mapGet(doc.Content[0], key)
-	if node == nil {
-		writeJSON(w, http.StatusOK, nil)
-		return
-	}
-	var v any
-	if err := node.Decode(&v); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, ov)
 }
 
 // jsonToYAML converts a decoded JSON value to a YAML node, keeping
@@ -2399,6 +2523,10 @@ func jsonToYAML(v any) (*yaml.Node, error) {
 		return strNode(t), nil
 	case bool:
 		return boolNode(t), nil
+	case int:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(t)}, nil
+	case int64:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(t, 10)}, nil
 	case float64:
 		if t == math.Trunc(t) && math.Abs(t) < 1e15 {
 			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(int64(t), 10)}, nil
@@ -2425,11 +2553,6 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid section key %q", req.Key))
 		return
 	}
-	name := s.activeName()
-	if name == "" {
-		writeErr(w, http.StatusConflict, fmt.Errorf("no active profile to save the %q section to", req.Key))
-		return
-	}
 	var value any
 	if len(req.Value) > 0 {
 		if err := json.Unmarshal(req.Value, &value); err != nil {
@@ -2437,63 +2560,19 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	raw, err := os.ReadFile(s.profilePath(name))
-	if err != nil {
+	// Config-page settings are global: they go to the overrides
+	// store and are applied over EVERY profile at render time, so
+	// they survive profile switches, refreshes, reloads and kernel
+	// restarts. The stored profiles are not modified.
+	if err := s.setConfigOverride(req.Key, value); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	doc, err := parseDoc(raw)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	root := doc.Content[0]
-	if value == nil {
-		mapDelete(root, req.Key)
-	} else if obj, isObj := value.(map[string]any); isObj {
-		if existing := mapGet(root, req.Key); existing != nil && existing.Kind == yaml.MappingNode {
-			// Merge, mirroring mihomo's PATCH /configs: the config
-			// page persists the same PARTIAL value it hot-applied, so
-			// replacing the whole section would drop sibling fields —
-			// a one-field dns save once wiped fake-ip-range and left
-			// the profile failing validation. Sub-keys present in
-			// the value are set; a null sub-value clears that sub-key.
-			keys := make([]string, 0, len(obj))
-			for k := range obj {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
-				if obj[k] == nil {
-					mapDelete(existing, k)
-					continue
-				}
-				child, err := jsonToYAML(obj[k])
-				if err != nil {
-					writeErr(w, http.StatusBadRequest, err)
-					return
-				}
-				mapSet(existing, k, child)
-			}
-		} else if node, err := jsonToYAML(value); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		} else {
-			mapSet(root, req.Key, node)
-		}
-	} else if node, err := jsonToYAML(value); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	} else {
-		mapSet(root, req.Key, node)
-	}
-	out, err := encodeDoc(doc)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := os.WriteFile(s.profilePath(name), out, 0o644); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	name := s.activeName()
+	if name == "" {
+		// Nothing to apply to yet — the value takes effect when the
+		// first profile is activated.
+		writeJSON(w, http.StatusOK, s.kernelState())
 		return
 	}
 	if req.Restart != nil && !*req.Restart {

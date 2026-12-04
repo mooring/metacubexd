@@ -52,6 +52,12 @@ CONTROL_TOKEN=$(openssl rand -hex 24) CLASH_SECRET=$(openssl rand -hex 24) \
   API-only bootstrap config (no proxy ports, no TUN, no rules) — so
   the dashboard can connect and log in on a fresh install; import a
   profile and activate it to start the core on it.
+- Config-page settings (mode, ports, DNS, sniffer, TUN, ...) are
+  global, not per-subscription: they are stored in
+  `data/config-overrides.yaml` and applied over every profile at
+  render time, so they survive profile switches, subscription
+  refreshes, config reloads and kernel restarts. Stored profiles
+  are never modified by config-page edits.
 - First activation downloads the GeoIP database into `data/` (the kernel
   does this itself); on restricted networks, drop a `geoip.metadb` there
   manually.

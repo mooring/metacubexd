@@ -169,7 +169,8 @@ from mxserver — no separate agent needed:
 
 ## Install (system-wide)
 
-From the repo root, as root:
+From the repo root, as root on Linux — on macOS as your login
+user (the target sudo's only the steps that need it):
 
 ```sh
 make install          # Bun workspace deps (fresh clone only)
@@ -187,10 +188,10 @@ make install-server   # build + install mxserver
   dashboard password.
 - the init service for the detected platform: systemd
   (`/etc/systemd/system/mxserver.service`), OpenRC on Alpine
-  (`/etc/init.d/mxserver`), or launchd on macOS
-  (`/Library/LaunchDaemons/com.metacubexd.mxserver.plist`, rendered
-  from `mxserver.plist` in this directory with the paths and the
-  tokens from `mxserver.env` baked in, mode 600).
+  (`/etc/init.d/mxserver`), or launchd on macOS — a per-user
+  LaunchAgent (`~/Library/LaunchAgents/com.metacubexd.mxserver.plist`,
+  rendered from `mxserver.plist` in this directory with the paths
+  and the tokens from `mxserver.env` baked in, mode 600).
 
 Then enable it:
 
@@ -199,9 +200,17 @@ Then enable it:
 sudo systemctl enable --now mxserver
 # Alpine / OpenRC
 sudo rc-update add mxserver default && sudo rc-service mxserver start
-# macOS / launchd
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.metacubexd.mxserver.plist
+# macOS / launchd (as your login user, no sudo)
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.metacubexd.mxserver.plist
 ```
+
+On macOS, run `make install-server` as your login user (not under
+sudo as a whole): it uses sudo only to install the binaries into
+`/usr/local/bin` and to create `/var/lib/mihomo-server`, which it
+then chowns to your user, so the agent and everything under the
+state dir are yours. Note the agent runs unprivileged — the
+dashboard, API and proxy ports work, but mihomo's TUN device needs
+root, so TUN stays off in this setup.
 
 Paths are overridable: `make install-server PREFIX=/usr
 STATE_DIR=/srv/mxserver`, and `DESTDIR=<dir>` stages the whole
@@ -219,14 +228,15 @@ The unit files (`mxserver.service`, `mxserver.openrc`,
 by hand from a checkout instead, copy the unit, adjust the paths,
 and point `EnvironmentFile` / the env source at your own env file.
 
-On macOS the service is controlled with launchctl (the plist label
-is `com.metacubexd.mxserver`): `bootstrap system <plist>` starts
-it, `kickstart -k system/com.metacubexd.mxserver` restarts it,
-`bootout system/com.metacubexd.mxserver` stops and unloads it.
-`make uninstall-server` boots the daemon out before removing the
-plist. The plist is re-rendered from `mxserver.env` on every
-install, so token changes in the env file take effect on reinstall
-followed by a kickstart.
+On macOS the service is a LaunchAgent controlled with launchctl
+in your own gui domain (the plist label is
+`com.metacubexd.mxserver`): `bootstrap gui/$(id -u) <plist>`
+starts it, `kickstart -k gui/$(id -u)/com.metacubexd.mxserver`
+restarts it, `bootout gui/$(id -u)/com.metacubexd.mxserver` stops
+and unloads it. `make uninstall-server` boots the agent out
+before removing the plist. The plist is re-rendered from
+`mxserver.env` on every install, so token changes in the env file
+take effect on reinstall followed by a kickstart.
 
 ## Security notes
 

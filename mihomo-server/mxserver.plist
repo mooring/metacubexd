@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  mxserver — launchd daemon (macOS). Template: `make install-server`
+  mxserver — launchd agent (macOS). Template: `make install-server`
   renders the path/token placeholders (paths from PREFIX/STATE_DIR,
   tokens from the generated mxserver.env) into
-  /Library/LaunchDaemons/com.metacubexd.mxserver.plist.
+  ~/Library/LaunchAgents/com.metacubexd.mxserver.plist. The agent
+  runs as the login user; the state dir is chowned to that user.
 
-  Control it with launchctl:
-    sudo launchctl bootstrap system /Library/LaunchDaemons/com.metacubexd.mxserver.plist
-    sudo launchctl kickstart -k system/com.metacubexd.mxserver   # restart
-    sudo launchctl bootout system/com.metacubexd.mxserver         # stop + unload
+  Control it with launchctl (no sudo — your own gui domain):
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.metacubexd.mxserver.plist
+    launchctl kickstart -k gui/$(id -u)/com.metacubexd.mxserver   # restart
+    launchctl bootout gui/$(id -u)/com.metacubexd.mxserver         # stop + unload
 -->
 <plist version="1.0">
 <dict>

@@ -60,7 +60,13 @@ export function createManagedEndpointCheck(
     try {
       const controller = new URL(`http://${state.externalController}`)
       if (controller.hostname === '0.0.0.0' || controller.hostname === '[::]') {
-        controller.hostname = new URL(window.location.origin).hostname
+        // The supervisor binds the controller on all interfaces, so
+        // the user may legitimately reach it through any of the
+        // machine's own addresses — loopback in one tab, the LAN IP
+        // in another. Adopt the endpoint's hostname: the port and
+        // the supervisor-issued secret (compared in matchesEndpoint)
+        // are the actual proof this endpoint is the managed kernel.
+        controller.hostname = new URL(endpoint.url).hostname
       }
       return matchesEndpoint(endpoint, {
         url: controller.href,

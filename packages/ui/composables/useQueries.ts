@@ -310,6 +310,15 @@ export function useUpdateConfigMutation() {
         endpointStore.currentEndpoint?.secret === connection.secret
       const persist =
         hasFeature('config-sections') && (await isManagedEndpoint(connection))
+      if (hasFeature('config-sections') && !persist) {
+        // The change still hot-applies below, but without persistence
+        // it dies at the next kernel restart — exactly the failure
+        // users report as "config doesn't save". Leave a diagnosable
+        // trace instead of skipping silently.
+        console.warn(
+          '[config] endpoint not recognized as the managed one; change will apply live but not persist across a kernel restart',
+        )
+      }
       if (!stillSelected())
         throw new Error('Endpoint changed while saving configuration')
       await applyConfigPatch(key, value, {

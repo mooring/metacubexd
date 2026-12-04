@@ -7,8 +7,8 @@ import type {
 } from '~/types'
 import {
   IconActivity,
-  IconArrowUp,
   IconArrowsShuffle,
+  IconArrowUp,
   IconBrandSpeedtest,
   IconChevronRight,
   IconChevronsDown,
@@ -32,8 +32,8 @@ import ProxyNodeListItem from '~/components/ProxyNodeListItem.vue'
 import ProxyNodePreview from '~/components/ProxyNodePreview.vue'
 import ProxyNodeTableRow from '~/components/ProxyNodeTableRow.vue'
 import SubscriptionInfo from '~/components/SubscriptionInfo.vue'
-import { useBatchLatencyTest } from '~/composables/useBatchLatencyTest'
 import { useAutoSwitch } from '~/composables/useAutoSwitch'
+import { useBatchLatencyTest } from '~/composables/useBatchLatencyTest'
 import {
   MOBILE_NAV_RESELECT_EVENT,
   PROXIES_DISPLAY_MODE,
@@ -165,6 +165,31 @@ async function scrollToSelectedProxy(proxyGroup: ProxyType) {
   })
 }
 
+// Jump-to-current must land even when the group's keyword / protocol
+// filters hide the current node — otherwise the button has to be
+// disabled exactly when the user needs it (a filter is active).
+// Clear the filters hiding the node — this group's keyword and
+// protocol options first; the global name / protocol filters only if
+// it is still hidden after that — then scroll to it.
+async function revealCurrentProxy(proxyGroup: ProxyType) {
+  const isVisible = () =>
+    (filteredNamesByGroup.value[proxyGroup.name] ?? []).includes(
+      proxyGroup.now,
+    )
+  if (!isVisible()) {
+    configStore.proxyGroupSearchQueries[proxyGroup.name] = ''
+    configStore.proxyGroupFilterOptions = {
+      ...configStore.proxyGroupFilterOptions,
+      [proxyGroup.name]: [],
+    }
+  }
+  if (!isVisible()) {
+    configStore.proxiesGroupNameFilter = ''
+    configStore.proxyFilterOptions = []
+  }
+  await scrollToSelectedProxy(proxyGroup)
+}
+
 function onMobileNavReselect(event: Event) {
   const detail = (event as CustomEvent<MobileNavReselectDetail>).detail
   if (detail?.path === ROUTES.Proxies) scrollActiveListToTop()
@@ -180,9 +205,15 @@ watch([activeTab, () => configStore.proxiesDisplayMode], () => {
 
 const formatBytes = (bytes: number) => byteSize(bytes).toString()
 
-// Get recommended node for a proxy group
-const getRecommendedNode = (proxyGroup: ProxyType) => {
-  const nodeNames = proxyGroup.all ?? []
+// Get recommended node for a proxy group. `names` scopes the
+// recommendation to the group's VISIBLE list (after the keyword and
+// protocol filters): recommending a node the current filter hides
+// makes "Switch to Recommended" select something the user cannot
+// see, which reads as the button doing nothing. Callers that render
+// a filtered list pass it; the default is the group's full member
+// list.
+const getRecommendedNode = (proxyGroup: ProxyType, names?: string[]) => {
+  const nodeNames = names ?? proxyGroup.all ?? []
   return findRecommendedNode(
     nodeNames,
     nodeRecommendationStore.performanceData,
@@ -200,9 +231,10 @@ const testAllGroups = async () => {
 
 // Switch to recommended node in a group. No-op when there is no better node
 // than the one already selected — avoids needlessly pinning an automatic
-// (url-test/fallback) group to its current node.
-const switchToRecommended = (proxyGroup: ProxyType) => {
-  const recommended = getRecommendedNode(proxyGroup)
+// (url-test/fallback) group to its current node. `names` scopes the
+// choice to the visible (filtered) list, like getRecommendedNode.
+const switchToRecommended = (proxyGroup: ProxyType, names?: string[]) => {
+  const recommended = getRecommendedNode(proxyGroup, names)
   if (recommended && recommended !== proxyGroup.now) {
     proxiesStore.selectProxyInGroup(proxyGroup, recommended)
   }
@@ -220,7 +252,10 @@ const autoSwitchAfterTest = (proxyGroups: ProxyType[]) => {
   // reselects. The explicit "Switch to Recommended" button still allows it.
   const groupNames = new Set(proxiesStore.proxies.map((group) => group.name))
   for (const proxyGroup of proxyGroups) {
-    const recommended = getRecommendedNode(proxyGroup)
+    const recommended = getRecommendedNode(
+      proxyGroup,
+      filteredNamesByGroup.value[proxyGroup.name],
+    )
     if (!recommended || recommended === proxyGroup.now) continue
     if (groupNames.has(recommended)) continue
     proxiesStore.selectProxyInGroup(proxyGroup, recommended)
@@ -682,7 +717,12 @@ const ProxyGroupTitle = defineComponent({
     sortedProxyNames: { type: Array as () => string[], required: true },
   },
   setup(props) {
-    const recommendedNode = computed(() => getRecommendedNode(props.proxyGroup))
+    // props.sortedProxyNames is the group's VISIBLE list (keyword +
+    // protocol filters applied by the page), so the recommendation —
+    // and the switch it drives — stay inside what the user can see.
+    const recommendedNode = computed(() =>
+      getRecommendedNode(props.proxyGroup, props.sortedProxyNames),
+    )
     const totalProxyCount = computed(() => props.proxyGroup.all?.length ?? 0)
     const aliveProxyCount = computed(
       () => proxiesStore.aliveNodeNames(props.proxyGroup.all ?? []).length,
@@ -692,10 +732,13 @@ const ProxyGroupTitle = defineComponent({
         recommendedNode.value !== null &&
         recommendedNode.value !== props.proxyGroup.now,
     )
-    const hasVisibleCurrentProxy = computed(
+    // Jump-to-current is available whenever the group has a current
+    // node at all; when a filter hides it, the click clears the
+    // filter instead of the button being disabled (revealCurrentProxy).
+    const hasCurrentProxy = computed(
       () =>
         !!props.proxyGroup.now &&
-        props.sortedProxyNames.includes(props.proxyGroup.now),
+        (props.proxyGroup.all ?? []).includes(props.proxyGroup.now),
     )
     // Keyword auto-switch (capability-gated 'autoswitch'): the group's
     // find-box text is the keyword. The toggle persists {keyword,
@@ -824,14 +867,14 @@ const ProxyGroupTitle = defineComponent({
                   {
                     class:
                       'hidden shrink-0 sm:flex items-center justify-center w-9 h-9 rounded-lg bg-base-content/6 border border-base-content/8 text-base-content/60 transition-all duration-200 hover:bg-primary/15 hover:border-primary/30 hover:text-primary hover:-translate-y-px hover:shadow-lg hover:shadow-primary/15 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-40',
-                    disabled: !hasVisibleCurrentProxy.value,
+                    disabled: !hasCurrentProxy.value,
                     title: t('jumpToCurrent'),
                     'aria-label': `${t('jumpToCurrent')}: ${props.proxyGroup.name}`,
                     'data-testid': 'jump-to-current',
                     'data-proxy-group': props.proxyGroup.name,
                     onClick: (e: MouseEvent) => {
                       e.stopPropagation()
-                      scrollToSelectedProxy(props.proxyGroup)
+                      revealCurrentProxy(props.proxyGroup)
                     },
                   },
                   {
@@ -852,7 +895,10 @@ const ProxyGroupTitle = defineComponent({
                         ) + recommendedNode.value,
                       onClick: (e: MouseEvent) => {
                         e.stopPropagation()
-                        switchToRecommended(props.proxyGroup)
+                        switchToRecommended(
+                          props.proxyGroup,
+                          props.sortedProxyNames,
+                        )
                       },
                     },
                     {
@@ -998,7 +1044,11 @@ const ProxyNodes = defineComponent({
     searchQuery: { type: String, default: '' },
   },
   setup(props, { expose }) {
-    const recommendedNode = computed(() => getRecommendedNode(props.proxyGroup))
+    // The ⭐ badge marks the best node among the VISIBLE (filtered)
+    // names — the same scope the title's Switch to Recommended uses.
+    const recommendedNode = computed(() =>
+      getRecommendedNode(props.proxyGroup, props.sortedProxyNames),
+    )
     const renderCount = ref(PROXIES_INITIAL_RENDER_COUNT)
     const loadMoreSentinel = ref<HTMLElement | null>(null)
 

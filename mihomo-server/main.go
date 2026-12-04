@@ -2571,14 +2571,21 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 	name := s.activeName()
 	if name == "" {
 		// Nothing to apply to yet — the value takes effect when the
-		// first profile is activated.
+		// first profile is activated. Still re-render so the running
+		// bootstrap config carries the saved values across a kernel
+		// reload.
+		s.renderActive()
 		writeJSON(w, http.StatusOK, s.kernelState())
 		return
 	}
 	if req.Restart != nil && !*req.Restart {
 		// The caller already hot-applied the change through mihomo's
 		// PATCH /configs; this write is the persistence half, so the
-		// kernel is left exactly as it is.
+		// kernel process is left exactly as it is. But data/config.yaml
+		// must be re-rendered with the saved values: the dashboard's
+		// Reload action makes the kernel re-read that file directly,
+		// and a stale render would silently revert the change.
+		s.renderActive()
 		writeJSON(w, http.StatusOK, s.kernelState())
 		return
 	}

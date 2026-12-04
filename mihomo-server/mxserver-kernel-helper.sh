@@ -2,8 +2,10 @@
 # mxserver-kernel-helper — the ONLY command the login user may run as
 # root via passwordless sudo (see /etc/sudoers.d/mxserver, installed by
 # `make install-server`). It starts/stops the mihomo kernel as root so
-# the kernel can create a TUN device on macOS, where mxserver itself
-# runs unprivileged as the login user.
+# the kernel can create a TUN device where mxserver itself runs
+# unprivileged — a per-user LaunchAgent on macOS, a `systemd --user`
+# service on Linux. Installed at /Library/PrivilegedHelperTools/ on
+# macOS, /usr/local/libexec/ on Linux; same script, same contract.
 #
 # Security contract (do not widen):
 #   - exactly one argument: start | stop | status — anything else is
@@ -67,7 +69,13 @@ do_start() {
 	# never holds sudo's pipes open.
 	nohup "$MIHOMO" -d "$DATA_DIR" -f "$CONFIG" >>"$LOG" 2>&1 </dev/null &
 	pid=$!
-	echo "$pid" >"$PIDFILE"
+	# Fail closed: a kernel we cannot record is a kernel nobody can
+	# stop or adopt later — kill it rather than orphan it.
+	if ! echo "$pid" >"$PIDFILE"; then
+		kill -KILL "$pid" 2>/dev/null
+		echo "mxserver-kernel-helper: cannot write pidfile $PIDFILE" >&2
+		return 1
+	fi
 	echo "$pid"
 	return 0
 }
@@ -91,8 +99,13 @@ do_stop() {
 	rm -f "$PIDFILE"
 	# The root kernel creates files inside the user-owned data dir
 	# (cache.db, the log). Hand them back to the dir's owner so a
-	# later user-mode kernel can still write them.
-	owner=$(stat -f %Su "$DATA_DIR" 2>/dev/null)
+	# later user-mode kernel can still write them. (stat's spelling
+	# differs between macOS and Linux.)
+	if [ "$(uname -s)" = "Darwin" ]; then
+		owner=$(stat -f %Su "$DATA_DIR" 2>/dev/null)
+	else
+		owner=$(stat -c %U "$DATA_DIR" 2>/dev/null)
+	fi
 	if [ -n "$owner" ]; then
 		chown "$owner" "$LOG" "$DATA_DIR/cache.db" 2>/dev/null || true
 	fi

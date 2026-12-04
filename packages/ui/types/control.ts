@@ -197,6 +197,31 @@ export interface RootKernelStatus {
   sudoersPath: string
   sudoers: string
   commands: string
+  // Live paths collected by the server per request (its own
+  // executable, the currently selected kernel binary, the data dir,
+  // the fixed helper location) — the how-to dialog generates the
+  // specification from these, so it always matches the running
+  // install.
+  paths: {
+    mxserver: string
+    mihomo: string
+    dataDir: string
+    helper: string
+  }
+  // Server-side detection results shown as the dialog's checklist:
+  // layout = running install matches the helper's fixed paths;
+  // helperFile = helper present, root-owned, executable; grant =
+  // `sudo -n <helper> status` runs without a password; enabled =
+  // root mode is on; kernelRoot = the kernel is up AND running as
+  // root; helperKernel = the helper reports a running kernel.
+  detections: {
+    layout: boolean
+    helperFile: boolean
+    grant: boolean
+    enabled: boolean
+    kernelRoot: boolean
+    helperKernel: boolean
+  }
 }
 
 // GET/PUT /api/control/extend (capability-gated 'extend'). The global

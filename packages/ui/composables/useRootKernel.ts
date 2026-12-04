@@ -31,6 +31,15 @@ export function useRootKernel() {
     sudoersPath: '',
     sudoers: '',
     commands: '',
+    paths: { mxserver: '', mihomo: '', dataDir: '', helper: '' },
+    detections: {
+      layout: false,
+      helperFile: false,
+      grant: false,
+      enabled: false,
+      kernelRoot: false,
+      helperKernel: false,
+    },
   })
   const busy = ref(false)
 

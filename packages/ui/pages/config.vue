@@ -224,6 +224,33 @@ async function copyRootKernelText(text: string) {
   }
 }
 
+// How-to dialog data: the 4-step picture guide and the detection
+// checklist, both driven by the server's live status (paths are
+// collected per request, detections are probed per request, and the
+// dialog's re-check button simply loads again).
+const rootKernelSteps = computed(() => [
+  t('rootKernelStep1'),
+  t('rootKernelStep2'),
+  t('rootKernelStep3'),
+  t('rootKernelStep4'),
+])
+const rootKernelChecks = computed(() => {
+  const d = rootKernel.status.value.detections
+  return [
+    { ok: d.layout, label: t('rootKernelDetectLayout') },
+    { ok: d.helperFile, label: t('rootKernelDetectHelper') },
+    { ok: d.grant, label: t('rootKernelDetectGrant') },
+    { ok: d.enabled, label: t('rootKernelDetectEnabled') },
+    { ok: d.kernelRoot, label: t('rootKernelDetectKernelRoot') },
+  ]
+})
+// "That's OK": the helper is in place and the pinned sudo grant
+// actually works — the user can close the dialog and flip the switch.
+const rootKernelReady = computed(() => {
+  const d = rootKernel.status.value.detections
+  return d.helperFile && d.grant
+})
+
 // DNS Query
 const dnsQuery = reactive({
   name: '',
@@ -839,6 +866,13 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
 
                   <p class="px-2 text-xs leading-relaxed opacity-60">
                     {{ t('rootKernelDesc') }}
+                    <button
+                      type="button"
+                      class="link font-medium whitespace-nowrap text-primary"
+                      @click="rootKernelModal?.open()"
+                    >
+                      [{{ t('rootKernelHowTo') }}]
+                    </button>
                   </p>
 
                   <p
@@ -847,13 +881,6 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
                   >
                     {{ t('rootKernelNotInstalled') }}
                   </p>
-
-                  <Button
-                    class="self-start btn-ghost btn-xs"
-                    @click="rootKernelModal?.open()"
-                  >
-                    {{ t('rootKernelViewSpec') }}
-                  </Button>
                 </template>
               </div>
 
@@ -1939,21 +1966,88 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
     </template>
   </div>
 
-  <!-- Root kernel sudoers specification: the EXACT grant the helper
-       needs — one file, one line, the exact helper path and the exact
-       three commands (start/stop/status), no wildcards, no other
-       commands — plus the one-time install commands to run in
-       Terminal. The dashboard never asks for or stores a password. -->
+  <!-- Root kernel how-to: a step picture guide, the live paths the
+       server collected, the generated sudoers specification (exact
+       path, exact three commands, nothing else) and install commands
+       in a log-style area with copy buttons, and the server's
+       detection results. The dashboard never asks for or stores a
+       password — sudo asks in Terminal. -->
   <Modal
     ref="rootKernelModal"
     :title="t('rootKernelDialogTitle')"
     size="xl"
   >
-    <div class="flex flex-col gap-4 text-sm">
+    <div class="flex flex-col gap-5 text-sm">
+      <!-- Step picture guide -->
+      <div class="flex items-start px-1 pt-1">
+        <template
+          v-for="(step, i) in rootKernelSteps"
+          :key="i"
+        >
+          <div
+            v-if="i > 0"
+            class="mx-1 mt-4 h-px flex-1 bg-base-content/25"
+            aria-hidden="true"
+          />
+          <div class="flex w-24 flex-col items-center gap-1.5 text-center">
+            <span
+              class="flex size-8 items-center justify-center rounded-full border-2 border-primary font-mono text-sm font-bold text-primary"
+            >
+              {{ i + 1 }}
+            </span>
+            <span class="text-[11px] leading-tight opacity-75">
+              {{ step }}
+            </span>
+          </div>
+        </template>
+      </div>
+
       <p class="leading-relaxed opacity-80">
         {{ t('rootKernelDialogIntro') }}
       </p>
 
+      <!-- Live paths, collected by the server for this install -->
+      <div>
+        <div
+          class="mb-1 text-xs font-semibold tracking-wide opacity-60"
+        >
+          {{ t('rootKernelPathsTitle') }}
+        </div>
+        <div
+          class="flex flex-col gap-1 rounded-lg bg-base-300/60 p-3 font-mono text-xs"
+        >
+          <div class="flex gap-2">
+            <span class="w-20 shrink-0 opacity-50">mxserver</span>
+            <span class="break-all">
+              {{ rootKernel.status.value.paths.mxserver }}
+            </span>
+          </div>
+          <div class="flex gap-2">
+            <span class="w-20 shrink-0 opacity-50">mihomo</span>
+            <span class="break-all">
+              {{ rootKernel.status.value.paths.mihomo }}
+            </span>
+          </div>
+          <div class="flex gap-2">
+            <span class="w-20 shrink-0 opacity-50">
+              {{ t('rootKernelPathData') }}
+            </span>
+            <span class="break-all">
+              {{ rootKernel.status.value.paths.dataDir }}
+            </span>
+          </div>
+          <div class="flex gap-2">
+            <span class="w-20 shrink-0 opacity-50">
+              {{ t('rootKernelPathHelper') }}
+            </span>
+            <span class="break-all">
+              {{ rootKernel.status.value.paths.helper }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- The generated sudoers specification -->
       <div>
         <div class="mb-1 flex items-center justify-between gap-2">
           <span class="font-mono text-xs font-semibold opacity-60">
@@ -1972,6 +2066,7 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
         >
       </div>
 
+      <!-- Install commands, log-style area -->
       <div>
         <div class="mb-1 flex items-center justify-between gap-2">
           <span class="text-xs font-semibold tracking-wide opacity-60">
@@ -1985,9 +2080,64 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
           </Button>
         </div>
         <pre
-          class="overflow-x-auto rounded-lg bg-base-300 p-3 font-mono text-xs leading-relaxed"
+          class="overflow-x-auto rounded-lg bg-neutral p-3 font-mono text-xs leading-relaxed text-neutral-content"
           >{{ rootKernel.status.value.commands }}</pre
         >
+      </div>
+
+      <!-- Detection results -->
+      <div>
+        <div class="mb-1 flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold tracking-wide opacity-60">
+            {{ t('rootKernelDetectTitle') }}
+          </span>
+          <Button
+            class="btn-ghost btn-xs"
+            :loading="rootKernel.busy.value"
+            @click="rootKernel.load()"
+          >
+            {{ t('rootKernelRecheck') }}
+          </Button>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <div
+            v-for="check in rootKernelChecks"
+            :key="check.label"
+            class="flex items-center gap-2 text-xs"
+          >
+            <svg
+              v-if="check.ok"
+              xmlns="http://www.w3.org/2000/svg"
+              class="size-4 shrink-0 text-success"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+            >
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
+            <svg
+              v-else
+              xmlns="http://www.w3.org/2000/svg"
+              class="size-4 shrink-0 text-error"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+            >
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+            <span :class="check.ok ? '' : 'opacity-60'">
+              {{ check.label }}
+            </span>
+          </div>
+        </div>
+        <p
+          v-if="rootKernelReady"
+          class="mt-3 rounded-lg bg-success/15 px-3 py-2 text-xs font-medium text-success"
+        >
+          {{ t('rootKernelDetectOk') }}
+        </p>
       </div>
 
       <p class="text-xs leading-relaxed opacity-60">

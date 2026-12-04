@@ -394,6 +394,14 @@ func (k *Kernel) HelperPath() string {
 	return k.helper
 }
 
+// Bin returns the kernel binary the supervisor currently runs (it
+// changes on a kernel version switch).
+func (k *Kernel) Bin() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.bin
+}
+
 // startViaHelper launches the kernel as root: `sudo -n <helper> start`
 // prints the kernel pid. Entered with k.mu held; unlocks before the
 // readiness wait, mirroring Start. The helper's paths are fixed
@@ -410,15 +418,24 @@ func (k *Kernel) startViaHelper() error {
 		return fmt.Errorf("root kernel mode requires the standard install paths (data dir %s)", rootKernelDataDir)
 	}
 	helper := k.helper
-	out, err := exec.Command("sudo", "-n", helper, "start").CombinedOutput()
-	if err != nil {
+	// Stdout and stderr stay separate: stdout is exactly the pid,
+	// and a helper diagnostic on stderr must not corrupt the parse.
+	startCmd := exec.Command("sudo", "-n", helper, "start")
+	var startOut, startErr bytes.Buffer
+	startCmd.Stdout = &startOut
+	startCmd.Stderr = &startErr
+	if err := startCmd.Run(); err != nil {
 		k.mu.Unlock()
-		return fmt.Errorf("root helper start failed: %v — %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("root helper start failed: %v — %s", err, strings.TrimSpace(startErr.String()))
 	}
-	pid, perr := strconv.Atoi(strings.TrimSpace(string(out)))
+	pid, perr := strconv.Atoi(strings.TrimSpace(startOut.String()))
 	if perr != nil || pid <= 0 {
+		// The helper may have launched a kernel before producing
+		// garbage — stop is idempotent and only ever kills a
+		// verified-ours pid, so use it to avoid orphaning it.
+		exec.Command("sudo", "-n", helper, "stop").Run() //nolint:errcheck
 		k.mu.Unlock()
-		return fmt.Errorf("root helper start: unexpected output %q", strings.TrimSpace(string(out)))
+		return fmt.Errorf("root helper start: unexpected output %q (stderr: %s)", strings.TrimSpace(startOut.String()), strings.TrimSpace(startErr.String()))
 	}
 	done := make(chan struct{})
 	k.rootPID = pid
@@ -1113,7 +1130,7 @@ func (s *Server) reclaimOrphan() {
 				return
 			}
 			log.Printf("root kernel: stopping stale helper kernel (pid %d) that does not answer with our secret", pid)
-			exec.Command("sudo", "-n", rootKernelHelperPath, "stop").Run() //nolint:errcheck
+			exec.Command("sudo", "-n", rootHelperPath(), "stop").Run() //nolint:errcheck
 		}
 	}
 	base := apiBase(s.cfg.APIAddr)
@@ -2662,7 +2679,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		kernel["version"] = s.kernelVersion
 	}
 	features := controlFeatures
-	if runtime.GOOS == "darwin" {
+	if rootKernelSupported() {
 		features = append(append([]string{}, controlFeatures...), "root-kernel")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -2674,26 +2691,43 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// --- root kernel mode (macOS) ---------------------------------------------
+// --- root kernel mode (macOS + Linux user services) -----------------------
 //
-// mxserver runs as the login user (LaunchAgent), which cannot create
-// a TUN device. Root kernel mode launches mihomo as root instead —
-// but mxserver never holds the user's password and never gets a
-// general sudo grant. The privilege is exactly one fixed-path helper
-// (mxserver-kernel-helper.sh, installed root-owned into
-// /Library/PrivilegedHelperTools) and exactly three pinned commands
-// in /etc/sudoers.d/mxserver: `<helper> start`, `<helper> stop`,
-// `<helper> status`, NOPASSWD, no wildcards, nothing else. The
-// helper itself takes no caller-supplied path or argument beyond the
-// verb and always runs the same binary with the same config. The
-// Config page shows this exact specification in a dialog before the
-// user installs anything.
+// When mxserver runs unprivileged — a per-user LaunchAgent on macOS,
+// a `systemd --user` service on Linux — it cannot create a TUN
+// device. Root kernel mode launches mihomo as root instead — but
+// mxserver never holds the user's password and never gets a general
+// sudo grant. The privilege is exactly one fixed-path helper
+// (mxserver-kernel-helper.sh, installed root-owned) and exactly
+// three pinned commands in /etc/sudoers.d/mxserver: `<helper>
+// start`, `<helper> stop`, `<helper> status`, NOPASSWD, no
+// wildcards, nothing else. The helper itself takes no
+// caller-supplied path or argument beyond the verb and always runs
+// the same binary with the same config. The Config page's how-to
+// dialog collects the live paths, generates this exact
+// specification from them, and shows the detection results.
 const (
-	rootKernelHelperPath  = "/Library/PrivilegedHelperTools/mxserver-kernel-helper"
 	rootKernelBin         = "/usr/local/bin/mihomo"
 	rootKernelDataDir     = "/var/lib/mihomo-server/data"
 	rootKernelSudoersPath = "/etc/sudoers.d/mxserver"
 )
+
+// rootKernelSupported: the helper + sudoers mechanism exists on
+// macOS and Linux. (On a Linux system service mxserver already runs
+// as root and the mode is simply unnecessary; it stays available so
+// user-level installs behave the same on both platforms.)
+func rootKernelSupported() bool {
+	return runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+}
+
+// rootHelperPath is the ONE path the sudoers grant pins — the
+// platform's standard home for privileged helpers.
+func rootHelperPath() string {
+	if runtime.GOOS == "darwin" {
+		return "/Library/PrivilegedHelperTools/mxserver-kernel-helper"
+	}
+	return "/usr/local/libexec/mxserver-kernel-helper"
+}
 
 func (s *Server) rootKernelSettingPath() string {
 	return filepath.Join(s.cfg.DataDir, "kernel-root.txt")
@@ -2701,15 +2735,15 @@ func (s *Server) rootKernelSettingPath() string {
 
 // loadRootKernelMode restores a persisted root-mode choice at boot.
 func (s *Server) loadRootKernelMode() {
-	if runtime.GOOS != "darwin" {
+	if !rootKernelSupported() {
 		return
 	}
 	b, err := os.ReadFile(s.rootKernelSettingPath())
 	if err != nil || strings.TrimSpace(string(b)) != "enabled" {
 		return
 	}
-	s.kernel.SetHelper(rootKernelHelperPath)
-	log.Printf("root kernel mode: enabled (helper %s)", rootKernelHelperPath)
+	s.kernel.SetHelper(rootHelperPath())
+	log.Printf("root kernel mode: enabled (helper %s)", rootHelperPath())
 }
 
 func (s *Server) saveRootKernelMode(enabled bool) error {
@@ -2730,38 +2764,73 @@ func (s *Server) rootKernelRule() string {
 		name = u.Username
 	}
 	return name + " ALL=(root) NOPASSWD: " +
-		rootKernelHelperPath + " start, " +
-		rootKernelHelperPath + " stop, " +
-		rootKernelHelperPath + " status"
+		rootHelperPath() + " start, " +
+		rootHelperPath() + " stop, " +
+		rootHelperPath() + " status"
+}
+
+// rootKernelPaths collects the live paths the how-to dialog shows:
+// this mxserver executable, the currently selected kernel binary,
+// the data dir, and the fixed helper location. Collected per request
+// so the generated specification always matches the running install.
+func (s *Server) rootKernelPaths() map[string]string {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = ""
+	} else if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return map[string]string{
+		"mxserver": exe,
+		"mihomo":   s.kernel.Bin(),
+		"dataDir":  s.cfg.DataDir,
+		"helper":   rootHelperPath(),
+	}
 }
 
 // rootKernelInstallCommands is the one-time manual install shown in
 // the Config page dialog (`make install-server` performs the same
-// steps). The password is entered in Terminal for these sudo calls —
-// never in the dashboard, never stored by mxserver.
+// steps). The helper source is the copy staged next to the running
+// mxserver binary; the write of the sudoers file is a single
+// `printf | sudo tee` line carrying the exact generated rule. The
+// password is entered in Terminal for these sudo calls — never in
+// the dashboard, never stored by mxserver.
 func (s *Server) rootKernelInstallCommands() string {
+	src := filepath.Join(filepath.Dir(s.rootKernelPaths()["mxserver"]), "mxserver-kernel-helper")
+	install := "sudo install -o root -m 0555 " + src + " " + rootHelperPath()
+	if runtime.GOOS == "linux" {
+		// GNU install -D creates the libexec dir on the way.
+		install = "sudo install -D -o root -m 0555 " + src + " " + rootHelperPath()
+	}
 	return strings.Join([]string{
-		"sudo install -o root -m 0555 /usr/local/bin/mxserver-kernel-helper " + rootKernelHelperPath,
+		install,
 		"printf '%s\\n' '" + s.rootKernelRule() + "' | sudo tee " + rootKernelSudoersPath + " >/dev/null",
 		"sudo chmod 0440 " + rootKernelSudoersPath,
 		"sudo visudo -cf " + rootKernelSudoersPath,
 	}, "\n")
 }
 
-// rootHelperInstalled proves the grant end to end: the helper file
-// exists, is root-owned and executable, and `sudo -n <helper> status`
-// actually runs it without a password — status exits 0 (running) or
-// 3 (stopped); a missing or password-gated grant makes sudo itself
-// exit 1 before the helper ever runs.
-func (s *Server) rootHelperInstalled() bool {
-	fi, err := os.Stat(rootKernelHelperPath)
+// rootHelperFileOK: the helper exists at the pinned path, is a
+// regular executable file, and is owned by root (a user-writable or
+// user-owned helper would void the whole grant).
+func (s *Server) rootHelperFileOK() bool {
+	fi, err := os.Stat(rootHelperPath())
 	if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
 		return false
 	}
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
 		return false
 	}
-	err = exec.Command("sudo", "-n", rootKernelHelperPath, "status").Run()
+	return true
+}
+
+// rootHelperGrantWorks proves the sudoers grant end to end:
+// `sudo -n <helper> status` actually runs the helper without a
+// password — status exits 0 (kernel running) or 3 (stopped); a
+// missing or password-gated grant makes sudo itself exit 1 before
+// the helper ever runs.
+func (s *Server) rootHelperGrantWorks() bool {
+	err := exec.Command("sudo", "-n", rootHelperPath(), "status").Run()
 	if err == nil {
 		return true
 	}
@@ -2771,9 +2840,13 @@ func (s *Server) rootHelperInstalled() bool {
 	return false
 }
 
+func (s *Server) rootHelperInstalled() bool {
+	return s.rootHelperFileOK() && s.rootHelperGrantWorks()
+}
+
 // rootHelperPID returns the helper-launched kernel's pid, or 0.
 func (s *Server) rootHelperPID() int {
-	out, err := exec.Command("sudo", "-n", rootKernelHelperPath, "status").Output()
+	out, err := exec.Command("sudo", "-n", rootHelperPath(), "status").Output()
 	if err != nil {
 		return 0
 	}
@@ -2782,20 +2855,35 @@ func (s *Server) rootHelperPID() int {
 }
 
 func (s *Server) rootKernelStatus() map[string]any {
-	supported := runtime.GOOS == "darwin"
+	supported := rootKernelSupported()
+	running, _ := s.kernel.Status()
 	st := map[string]any{
 		"supported":   supported,
 		"enabled":     s.kernel.HelperPath() != "",
 		"installed":   false,
-		"helperPath":  rootKernelHelperPath,
+		"helperPath":  rootHelperPath(),
 		"sudoersPath": rootKernelSudoersPath,
 		"sudoers":     "",
 		"commands":    "",
+		"paths":       s.rootKernelPaths(),
+		"detections":  map[string]bool{},
 	}
 	if supported {
-		st["installed"] = s.rootHelperInstalled()
+		fileOK := s.rootHelperFileOK()
+		grant := fileOK && s.rootHelperGrantWorks()
+		st["installed"] = fileOK && grant
 		st["sudoers"] = s.rootKernelRule()
 		st["commands"] = s.rootKernelInstallCommands()
+		st["detections"] = map[string]bool{
+			// The running install matches the helper's fixed paths:
+			// the system kernel binary and the standard data dir.
+			"layout":       s.kernel.Bin() == rootKernelBin && s.cfg.DataDir == rootKernelDataDir,
+			"helperFile":   fileOK,
+			"grant":        grant,
+			"enabled":      s.kernel.HelperPath() != "",
+			"kernelRoot":   s.kernel.HelperPath() != "" && running,
+			"helperKernel": s.rootHelperPID() > 0,
+		}
 	}
 	return st
 }
@@ -2805,8 +2893,8 @@ func (s *Server) handleGetRootKernel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetRootKernel(w http.ResponseWriter, r *http.Request) {
-	if runtime.GOOS != "darwin" {
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("root kernel mode is only available on macOS"))
+	if !rootKernelSupported() {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("root kernel mode is only available on macOS and Linux"))
 		return
 	}
 	var req struct {
@@ -2834,7 +2922,7 @@ func (s *Server) handleSetRootKernel(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		s.kernel.SetHelper(rootKernelHelperPath)
+		s.kernel.SetHelper(rootHelperPath())
 		if err := s.saveRootKernelMode(true); err != nil {
 			s.kernel.SetHelper("")
 			writeErr(w, http.StatusInternalServerError, err)

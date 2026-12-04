@@ -890,27 +890,28 @@ rules: []
 // renderBootstrap renders the no-profile fallback config to
 // data/config.yaml (validated, atomically swapped; the .bak rollback
 // copy is not rotated — activation owns it).
-func (s *Server) renderBootstrap() {
+func (s *Server) renderBootstrap() error {
 	out, err := s.renderContent([]byte(bootstrapProfile), nil, ExtendConfig{}, AutoSwitchConfig{}, s.loadConfigOverrides())
 	if err != nil {
 		log.Printf("render bootstrap: %v", err)
-		return
+		return err
 	}
 	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
 	if err := os.WriteFile(tmp, out, 0o644); err != nil {
 		log.Printf("render bootstrap: %v", err)
-		return
+		return err
 	}
 	if err := s.validateConfigFile(tmp); err != nil {
 		os.Remove(tmp) //nolint:errcheck
 		log.Printf("render bootstrap: fallback config does not validate, kernel left stopped: %v", err)
-		return
+		return err
 	}
 	if err := os.Rename(tmp, s.kernel.cfgPath); err != nil {
 		log.Printf("render bootstrap: %v", err)
-		return
+		return err
 	}
 	log.Printf("render: no active profile — wrote API-only bootstrap config so the dashboard can log in")
+	return nil
 }
 
 // renderActive re-renders data/config.yaml from the active profile,
@@ -919,33 +920,36 @@ func (s *Server) renderBootstrap() {
 // without this a kernel (re)start would boot the stale config left by
 // the last activation and the dashboard would read the old values
 // back. Best-effort: on any failure the existing config is kept, so a
-// profile that no longer validates cannot brick the running setup.
+// profile that no longer validates cannot brick the running setup —
+// but the error is returned so callers that owe the user an answer
+// (config saves) can surface it instead of failing silently.
 // The .bak rollback copy is NOT rotated here — activation owns it.
-func (s *Server) renderActive() {
+func (s *Server) renderActive() error {
 	name := s.activeName()
 	if name == "" {
-		s.renderBootstrap()
-		return
+		return s.renderBootstrap()
 	}
 	s.ensureGeodata(false)
 	out, err := s.buildConfig(name)
 	if err != nil {
 		log.Printf("render: %v", err)
-		return
+		return err
 	}
 	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
 	if err := os.WriteFile(tmp, out, 0o644); err != nil {
 		log.Printf("render: %v", err)
-		return
+		return err
 	}
 	if err := s.validateConfigFile(tmp); err != nil {
 		os.Remove(tmp) //nolint:errcheck
 		log.Printf("render: active profile %q no longer validates, keeping previous config: %v", name, err)
-		return
+		return err
 	}
 	if err := os.Rename(tmp, s.kernel.cfgPath); err != nil {
 		log.Printf("render: %v", err)
+		return err
 	}
+	return nil
 }
 
 // reclaimOrphan handles a mihomo left behind by a previous mxserver
@@ -2574,7 +2578,10 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 		// first profile is activated. Still re-render so the running
 		// bootstrap config carries the saved values across a kernel
 		// reload.
-		s.renderActive()
+		if err := s.renderActive(); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, fmt.Errorf("value saved to the global overrides, but the running config could not be updated: %w", err))
+			return
+		}
 		writeJSON(w, http.StatusOK, s.kernelState())
 		return
 	}
@@ -2584,8 +2591,15 @@ func (s *Server) handleSetConfigSection(w http.ResponseWriter, r *http.Request) 
 		// kernel process is left exactly as it is. But data/config.yaml
 		// must be re-rendered with the saved values: the dashboard's
 		// Reload action makes the kernel re-read that file directly,
-		// and a stale render would silently revert the change.
-		s.renderActive()
+		// and a stale render would silently revert the change. A
+		// failed render (e.g. a global extend rule pointing at a
+		// group the profile does not define) is reported, not hidden:
+		// the value stays saved, but it cannot take effect until the
+		// render is fixed.
+		if err := s.renderActive(); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, fmt.Errorf("value saved to the global overrides, but the running config could not be updated: %w", err))
+			return
+		}
 		writeJSON(w, http.StatusOK, s.kernelState())
 		return
 	}

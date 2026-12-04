@@ -903,7 +903,8 @@ func (s *Server) renderBootstrap() error {
 	}
 	if err := s.validateConfigFile(tmp); err != nil {
 		os.Remove(tmp) //nolint:errcheck
-		log.Printf("render bootstrap: fallback config does not validate, kernel left stopped: %v", err)
+		logErrorf("render bootstrap: fallback config does not validate, kernel left stopped: %s", errorReason(err))
+		logDebugf("render bootstrap: validation output: %v", err)
 		return err
 	}
 	if err := os.Rename(tmp, s.kernel.cfgPath); err != nil {
@@ -942,7 +943,8 @@ func (s *Server) renderActive() error {
 	}
 	if err := s.validateConfigFile(tmp); err != nil {
 		os.Remove(tmp) //nolint:errcheck
-		log.Printf("render: active profile %q no longer validates, keeping previous config: %v", name, err)
+		logErrorf("render: active profile %q no longer validates, keeping previous config: %s", name, errorReason(err))
+		logDebugf("render: validation output for %q: %v", name, err)
 		return err
 	}
 	if err := os.Rename(tmp, s.kernel.cfgPath); err != nil {
@@ -1922,6 +1924,84 @@ func (s *Server) extendPath() string {
 // loadExtend reads the global extend file. A missing file is an empty
 // extend; a malformed one is logged and ignored so a bad edit cannot
 // take every profile's activation down with it.
+// ruleTarget returns the proxy or group a rule line sends traffic
+// to: the last comma field, skipping a trailing no-resolve option.
+// Logical rules (AND/OR/NOT) contain commas inside their condition
+// lists, but the target still follows the final comma.
+func ruleTarget(line string) string {
+	i := strings.LastIndex(line, ",")
+	if i < 0 {
+		return ""
+	}
+	target := strings.TrimSpace(line[i+1:])
+	if target == "no-resolve" {
+		rest := line[:i]
+		j := strings.LastIndex(rest, ",")
+		if j < 0 {
+			return ""
+		}
+		target = strings.TrimSpace(rest[j+1:])
+	}
+	return target
+}
+
+// profileTargetNames collects every name an extend rule may target
+// in a profile: its proxies and proxy-groups, plus the builtins.
+func profileTargetNames(content []byte) map[string]bool {
+	names := map[string]bool{"DIRECT": true, "REJECT": true, "REJECT-DROP": true, "PASS": true}
+	doc, err := parseDoc(content)
+	if err != nil {
+		return names
+	}
+	root := doc.Content[0]
+	for _, key := range []string{"proxies", "proxy-groups"} {
+		seq := mapGet(root, key)
+		if seq == nil || seq.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, item := range seq.Content {
+			if nv := mapGet(item, "name"); nv != nil && nv.Value != "" {
+				names[nv.Value] = true
+			}
+		}
+	}
+	return names
+}
+
+// Leveled server logs, mihomo-style, so failures can be filtered
+// and grepped by level: the one-line reason at error level, the
+// full tool output at debug level.
+func logErrorf(format string, args ...any) { log.Printf("level=error "+format, args...) }
+func logDebugf(format string, args ...any) { log.Printf("level=debug "+format, args...) }
+
+// errorReason extracts the human reason from mihomo's output: the
+// msg="..." of its level=error lines, joined onto one line.
+func errorReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	var msgs []string
+	for _, line := range strings.Split(err.Error(), " | ") {
+		if !strings.Contains(line, "level=error") {
+			continue
+		}
+		if i := strings.Index(line, `msg="`); i >= 0 {
+			rest := line[i+5:]
+			if j := strings.Index(rest, `"`); j >= 0 {
+				msgs = append(msgs, rest[:j])
+			}
+		}
+	}
+	if len(msgs) > 0 {
+		return strings.Join(msgs, "; ")
+	}
+	s := err.Error()
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
 func (s *Server) loadExtend() ExtendConfig {
 	ext := ExtendConfig{Prepend: []string{}, Append: []string{}, Delete: []string{}}
 	b, err := os.ReadFile(s.extendPath())
@@ -1969,6 +2049,21 @@ func (s *Server) handleSetExtend(w http.ResponseWriter, r *http.Request) {
 		Prepend: cleanRules(req.Prepend),
 		Append:  cleanRules(req.Append),
 		Delete:  cleanRules(req.Delete),
+	}
+	// Check rule targets against the active profile BEFORE saving:
+	// a rule pointing at a group the profile does not define makes
+	// every render of that profile fail validation, which used to
+	// poison the store silently and freeze the running config.
+	if name := s.activeName(); name != "" {
+		if content, err := os.ReadFile(s.profilePath(name)); err == nil {
+			names := profileTargetNames(content)
+			for _, line := range append(append([]string{}, ext.Prepend...), ext.Append...) {
+				if t := ruleTarget(line); t != "" && !names[t] {
+					writeErr(w, http.StatusBadRequest, fmt.Errorf("extend rule %q targets %q, which the active profile %q does not define — extend not saved", line, t, name))
+					return
+				}
+			}
+		}
 	}
 	out, err := yaml.Marshal(ext)
 	if err != nil {

@@ -172,6 +172,8 @@
   "switchLanguage": "تغییر زبان",
   "switchFont": "تغییر فونت",
   "enableTwemoji": "فعال‌سازی Twemoji",
+  "filterNodesBy": "فیلتر گره‌ها",
+  "filterNodesByDesc": "فیلتر چندانتخابی برای فهرست گره‌های همه گروه‌ها؛ بدون انتخاب یعنی بدون فیلتر.",
   "enableDataUsageTracking": "ردیابی مصرف داده",
   "enableDataUsageTrackingDesc": "ترافیک هر اتصال را برای صفحه مصرف داده ثبت می‌کند. روی هر صفحه اجرا می‌شود؛ برای کاهش مصرف CPU آن را خاموش کنید.",
   "latencyTestTimeoutDuration": "مدت زمان وقفه آزمایش تأخیر",

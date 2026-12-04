@@ -172,6 +172,8 @@
   "switchLanguage": "언어 전환",
   "switchFont": "글꼴 전환",
   "enableTwemoji": "Twemoji 사용",
+  "filterNodesBy": "노드 필터",
+  "filterNodesByDesc": "모든 그룹의 노드 목록에 적용되는 다중 선택 필터. 선택하지 않으면 필터링 없음.",
   "enableDataUsageTracking": "데이터 사용량 추적",
   "enableDataUsageTrackingDesc": "데이터 사용량 페이지를 위해 연결별 트래픽을 기록합니다. 모든 페이지에서 실행됩니다. CPU 사용량을 줄이려면 끄세요.",
   "latencyTestTimeoutDuration": "지연 테스트 시간 초과 기간",

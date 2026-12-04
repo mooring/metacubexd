@@ -13,6 +13,10 @@ import {
   tunStackOptions,
   useTunConfig,
 } from '~/composables/useTunConfig'
+import {
+  PROXY_FILTER_CAPABILITIES,
+  PROXY_FILTER_TYPES,
+} from '~/utils/proxyFilter'
 
 const { t } = useI18n()
 const nodeRecommendationStore = useNodeRecommendationStore()
@@ -25,6 +29,19 @@ const proxiesStore = useProxiesStore()
 
 const configActions = useConfigActions()
 const runtimeConfig = useRuntimeConfig()
+
+// Node filter options (Config page multi-select): capabilities OR
+// together, types OR together, the two facets AND. The selected
+// tokens live in the config store and filter every group's node
+// list on the Proxies page; empty = no filtering.
+const nodeFilterCapabilities = PROXY_FILTER_CAPABILITIES
+const nodeFilterTypes = PROXY_FILTER_TYPES
+const toggleFilterOption = (value: string, on: boolean) => {
+  const cur = configStore.proxyFilterOptions
+  configStore.proxyFilterOptions = on
+    ? [...cur, value]
+    : cur.filter((v) => v !== value)
+}
 
 // Appearance & settings backup
 const appearance = useAppearance()
@@ -812,6 +829,61 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
                   type="checkbox"
                   class="toggle toggle-primary"
                 />
+              </div>
+
+              <div
+                class="flex flex-col gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-content/5"
+              >
+                <div class="flex flex-col gap-0.5">
+                  <span class="text-sm">{{ t('filterNodesBy') }}</span>
+                  <span class="text-xs opacity-50">{{
+                    t('filterNodesByDesc')
+                  }}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label
+                    v-for="opt in nodeFilterCapabilities"
+                    :key="opt.value"
+                    class="flex cursor-pointer items-center gap-1.5 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-primary checkbox-sm"
+                      :checked="
+                        configStore.proxyFilterOptions.includes(opt.value)
+                      "
+                      @change="
+                        toggleFilterOption(
+                          opt.value,
+                          ($event.target as HTMLInputElement).checked,
+                        )
+                      "
+                    />
+                    {{ opt.label }}
+                  </label>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label
+                    v-for="opt in nodeFilterTypes"
+                    :key="opt.value"
+                    class="flex cursor-pointer items-center gap-1.5 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-primary checkbox-sm"
+                      :checked="
+                        configStore.proxyFilterOptions.includes(opt.value)
+                      "
+                      @change="
+                        toggleFilterOption(
+                          opt.value,
+                          ($event.target as HTMLInputElement).checked,
+                        )
+                      "
+                    />
+                    {{ opt.label }}
+                  </label>
+                </div>
               </div>
 
               <div

@@ -14,6 +14,7 @@ import {
   IconChevronsDown,
   IconChevronsUp,
   IconEdit,
+  IconFilter,
   IconGlobe,
   IconPinnedOff,
   IconReload,
@@ -47,6 +48,11 @@ import {
   sortProxiesByOrderingType,
 } from '~/utils'
 import { findRecommendedNode } from '~/utils/nodeScoring'
+import {
+  matchesProxyFilterOptions,
+  PROXY_FILTER_CAPABILITIES,
+  PROXY_FILTER_TYPES,
+} from '~/utils/proxyFilter'
 
 const { t, locale } = useI18n()
 
@@ -316,10 +322,31 @@ const sortedNamesByGroup = computed(() => {
 const filteredNamesByGroup = computed(() => {
   const map: Record<string, string[]> = {}
   for (const proxyGroup of renderProxies.value) {
-    map[proxyGroup.name] = filterProxiesByName(
+    let names = filterProxiesByName(
       sortedNamesByGroup.value[proxyGroup.name] ?? [],
       configStore.proxyGroupSearchQueries[proxyGroup.name] ?? '',
     )
+    // Config-page node filter options (multi-select): capabilities
+    // OR together, types OR together, the two facets AND. Nothing
+    // checked = no filtering, as before.
+    if (configStore.proxyFilterOptions.length > 0) {
+      names = names.filter((n) =>
+        matchesProxyFilterOptions(
+          proxiesStore.getNode(n),
+          configStore.proxyFilterOptions,
+        ),
+      )
+    }
+    // Per-group protocol filter (the popup beside the keyword box):
+    // the same options, scoped to this group, on top of the keyword.
+    const groupOpts =
+      configStore.proxyGroupFilterOptions[proxyGroup.name] ?? []
+    if (groupOpts.length > 0) {
+      names = names.filter((n) =>
+        matchesProxyFilterOptions(proxiesStore.getNode(n), groupOpts),
+      )
+    }
+    map[proxyGroup.name] = names
   }
   return map
 })
@@ -486,6 +513,99 @@ const ProxyGroupSearch = defineComponent({
   },
 })
 
+// Per-group protocol filter: a small funnel button beside the
+// group's keyword box. Hovering (or focusing) it opens a popup
+// with the protocol options — capabilities and types — and the
+// checked ones filter this group's node list on top of the
+// keyword. The button highlights while at least one option is
+// checked for the group.
+const ProxyGroupProtocolFilter = defineComponent({
+  props: {
+    proxyGroup: { type: Object as () => ProxyType, required: true },
+  },
+  setup(props) {
+    const selected = computed(
+      () => configStore.proxyGroupFilterOptions[props.proxyGroup.name] ?? [],
+    )
+    const toggle = (value: string, on: boolean) => {
+      const cur =
+        configStore.proxyGroupFilterOptions[props.proxyGroup.name] ?? []
+      const next = on ? [...cur, value] : cur.filter((v) => v !== value)
+      configStore.proxyGroupFilterOptions = {
+        ...configStore.proxyGroupFilterOptions,
+        [props.proxyGroup.name]: next,
+      }
+    }
+    const optionRow = (opt: { value: string; label: string }) =>
+      h(
+        'label',
+        {
+          class:
+            'flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm transition-colors hover:bg-base-content/5',
+        },
+        [
+          h('input', {
+            type: 'checkbox',
+            class: 'checkbox checkbox-primary checkbox-xs',
+            checked: selected.value.includes(opt.value),
+            onChange: (e: Event) =>
+              toggle(opt.value, (e.target as HTMLInputElement).checked),
+          }),
+          h('span', {}, opt.label),
+        ],
+      )
+    return () =>
+      h(
+        'div',
+        {
+          class: 'group/pf relative shrink-0',
+          onClick: (e: MouseEvent) => e.stopPropagation(),
+        },
+        [
+          h(
+            Button,
+            {
+              class:
+                selected.value.length > 0
+                  ? 'flex shrink-0 items-center justify-center w-9 h-9 rounded-lg bg-primary/15 border border-primary/30 text-primary transition-all duration-200 hover:bg-primary/25 hover:-translate-y-px hover:shadow-lg hover:shadow-primary/15 active:translate-y-0'
+                  : 'flex shrink-0 items-center justify-center w-9 h-9 rounded-lg bg-base-content/6 border border-base-content/8 text-base-content/60 transition-all duration-200 hover:bg-primary/15 hover:border-primary/30 hover:text-primary hover:-translate-y-px hover:shadow-lg hover:shadow-primary/15 active:translate-y-0',
+              title: t('filterNodesBy'),
+              'aria-label': `${t('filterNodesBy')}: ${props.proxyGroup.name}`,
+              'aria-pressed': selected.value.length > 0,
+              'data-testid': 'proxy-group-protocol-filter',
+              'data-proxy-group': props.proxyGroup.name,
+            },
+            { default: () => h(IconFilter, { size: 18 }) },
+          ),
+          h(
+            'div',
+            {
+              class:
+                'invisible absolute top-full right-0 z-30 mt-1.5 w-52 rounded-xl border border-base-content/10 bg-base-100 p-2.5 opacity-0 shadow-xl transition-all duration-150 group-hover/pf:visible group-hover/pf:opacity-100 group-focus-within/pf:visible group-focus-within/pf:opacity-100',
+              'data-testid': 'proxy-group-protocol-popup',
+              'data-proxy-group': props.proxyGroup.name,
+            },
+            [
+              h(
+                'div',
+                { class: 'flex flex-col' },
+                PROXY_FILTER_CAPABILITIES.map(optionRow),
+              ),
+              h('div', {
+                class: 'my-1.5 border-t border-base-content/8',
+              }),
+              h(
+                'div',
+                { class: 'flex flex-col' },
+                PROXY_FILTER_TYPES.map(optionRow),
+              ),
+            ],
+          ),
+        ],
+      )
+  },
+})
+
 // ProxyGroupTitle component
 const ProxyGroupTitle = defineComponent({
   props: {
@@ -600,6 +720,9 @@ const ProxyGroupTitle = defineComponent({
               },
               [
                 h(ProxyGroupSearch, { proxyGroup: props.proxyGroup }),
+                h(ProxyGroupProtocolFilter, {
+                  proxyGroup: props.proxyGroup,
+                }),
                 // Auto-switch toggle — the find-box text above becomes
                 // this group's keyword while the switch is on.
                 autoSwitch.available.value &&

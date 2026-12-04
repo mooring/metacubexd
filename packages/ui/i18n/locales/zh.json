@@ -172,6 +172,8 @@
   "switchLanguage": "切换语言",
   "switchFont": "切换字体",
   "enableTwemoji": "启用 Twemoji",
+  "filterNodesBy": "按属性筛选节点",
+  "filterNodesByDesc": "多选筛选，作用于每个代理组的节点列表；不勾选则不过滤。",
   "enableDataUsageTracking": "记录流量用量",
   "enableDataUsageTrackingDesc": "为「流量用量」页面按连接记录流量。该统计在所有页面后台运行,关闭可降低 CPU 占用。",
   "latencyTestTimeoutDuration": "测速超时时间",

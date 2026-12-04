@@ -204,6 +204,16 @@ export const useConfigStore = defineStore('config', () => {
     'proxyGroupSearchQueries',
     {},
   )
+  // Proxies: node filter options, set from the Config page as a
+  // multi-select. Tokens: capabilities 'udp' | 'xudp' | 'tfo' and
+  // types 'type:<lowercase mihomo type>'. Empty = no filtering.
+  const proxyFilterOptions = useLocalStorage<string[]>('proxyFilterOptions', [])
+  // Proxies: the same filter options, per group — set from the
+  // protocol popup beside each group's keyword box on the Proxies
+  // page, and applied on top of the keyword and the global options.
+  const proxyGroupFilterOptions = useLocalStorage<
+    Record<string, string[]>
+  >('proxyGroupFilterOptions', {})
   // Proxies: show an A-Z quick-jump index rail for long node lists
   const enableProxiesAlphabetIndex = useLocalStorage(
     'enableProxiesAlphabetIndex',
@@ -335,6 +345,8 @@ export const useConfigStore = defineStore('config', () => {
     iconMarginRight.value = 8
     proxiesGroupNameFilter.value = ''
     proxyGroupSearchQueries.value = {}
+    proxyFilterOptions.value = []
+    proxyGroupFilterOptions.value = {}
     enableProxiesAlphabetIndex.value = false
   }
 
@@ -414,6 +426,8 @@ export const useConfigStore = defineStore('config', () => {
     // Proxies in-group filter & alphabet index
     proxiesGroupNameFilter,
     proxyGroupSearchQueries,
+    proxyFilterOptions,
+    proxyGroupFilterOptions,
     enableProxiesAlphabetIndex,
     // Rules
     rulesOrderingType,

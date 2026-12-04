@@ -172,6 +172,8 @@
   "switchLanguage": "Сменить язык",
   "switchFont": "Сменить шрифт",
   "enableTwemoji": "Включить Twemoji",
+  "filterNodesBy": "Фильтр узлов",
+  "filterNodesByDesc": "Множественный выбор для списка узлов каждой группы; ничего не выбрано — без фильтра.",
   "enableDataUsageTracking": "Отслеживать трафик",
   "enableDataUsageTrackingDesc": "Записывает трафик по каждому соединению для страницы «Использование данных». Работает на всех страницах; отключите, чтобы снизить нагрузку на ЦП.",
   "latencyTestTimeoutDuration": "Таймаут теста отклика",

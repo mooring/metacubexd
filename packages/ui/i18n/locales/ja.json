@@ -172,6 +172,8 @@
   "switchLanguage": "言語を切り替え",
   "switchFont": "フォントを切り替え",
   "enableTwemoji": "Twemoji を有効化",
+  "filterNodesBy": "ノードフィルター",
+  "filterNodesByDesc": "すべてのグループのノードリストに適用される複数選択フィルター。未選択ならフィルターなし。",
   "enableDataUsageTracking": "データ使用量を追跡",
   "enableDataUsageTrackingDesc": "データ使用量ページ用に接続ごとのトラフィックを記録します。すべてのページで実行されます。CPU 使用量を減らすにはオフにしてください。",
   "latencyTestTimeoutDuration": "レイテンシテストのタイムアウト時間",

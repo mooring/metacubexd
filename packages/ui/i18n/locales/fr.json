@@ -172,6 +172,8 @@
   "switchLanguage": "Changer de langue",
   "switchFont": "Changer de police",
   "enableTwemoji": "Activer Twemoji",
+  "filterNodesBy": "Filtrer les nœuds",
+  "filterNodesByDesc": "Filtre multi-sélection pour la liste de nœuds de chaque groupe ; rien de coché = aucun filtre.",
   "enableDataUsageTracking": "Suivre l'utilisation des données",
   "enableDataUsageTrackingDesc": "Enregistre le trafic par connexion pour la page d'utilisation des données. S'exécute sur chaque page ; désactivez pour réduire l'utilisation du CPU.",
   "latencyTestTimeoutDuration": "Délai d'expiration du test de latence",

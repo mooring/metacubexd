@@ -738,27 +738,38 @@ const ProxyGroupTitle = defineComponent({
               ],
             ],
           ),
-          h(
-            'div',
-            { class: 'badge badge-secondary badge-sm' },
-            `${formatBytes(connectionsStore.speedGroupByName[props.proxyGroup.name] || 0)}/s`,
-          ),
-          // Keyword coverage tag, styled like the speed badge:
-          // a robot when auto-switch is on, then matched/total and
-          // the percentage — no separate bar under the title.
-          showKeywordTag.value &&
+          h('div', { class: 'flex items-center gap-2' }, [
             h(
               'div',
-              {
-                class: 'badge badge-secondary badge-sm',
-                'data-testid': 'proxy-group-keyword-tag',
-                'data-proxy-group': props.proxyGroup.name,
-                title: asEntry.value?.enabled
-                  ? t('autoSwitch')
-                  : t('filterNodesByName'),
-              },
-              `${asEntry.value?.enabled ? '🤖 ' : ''}${asMatched.value}/${props.sortedProxyNames.length} ${asPct.value}%`,
+              { class: 'badge badge-secondary badge-sm' },
+              `${formatBytes(connectionsStore.speedGroupByName[props.proxyGroup.name] || 0)}/s`,
             ),
+            // Keyword coverage tag on the same line as the speed
+            // badge: a robot when auto-switch is enabled for the
+            // group, then matched/total and the percent. The badge
+            // color grades the coverage: green from 80%, yellow
+            // below 80, dark brown below 50, red below 30.
+            showKeywordTag.value &&
+              h(
+                'div',
+                {
+                  class:
+                    asPct.value >= 80
+                      ? 'badge badge-success badge-sm'
+                      : asPct.value >= 50
+                        ? 'badge badge-warning badge-sm'
+                        : asPct.value >= 30
+                          ? 'badge badge-sm border-amber-900 bg-amber-900 text-amber-50'
+                          : 'badge badge-error badge-sm',
+                  'data-testid': 'proxy-group-keyword-tag',
+                  'data-proxy-group': props.proxyGroup.name,
+                  title: asEntry.value?.enabled
+                    ? t('autoSwitch')
+                    : t('filterNodesByName'),
+                },
+                `${asEntry.value?.enabled ? '🤖 ' : ''}${asMatched.value}/${props.sortedProxyNames.length} ${asPct.value}%`,
+              ),
+          ]),
         ]),
         !proxiesStore.collapsedMap[props.proxyGroup.name] &&
           h(ProxyNodePreview, {

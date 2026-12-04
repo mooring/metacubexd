@@ -64,6 +64,7 @@ export type ControlFeature =
   | 'tun'
   | 'extend'
   | 'autoswitch'
+  | 'root-kernel'
 
 export interface ProfileEditorSnapshot {
   profile: ProfileMeta
@@ -176,6 +177,26 @@ export interface TunStatus {
   enabled: boolean
   mode: 'sidecar' | 'tun'
   stack?: string
+}
+
+// GET/POST /api/control/kernel/root-helper (capability-gated
+// 'root-kernel', macOS only). Root kernel mode: mxserver stays
+// unprivileged, but the kernel is launched as root through ONE
+// fixed-path helper, granted by ONE sudoers line pinning the exact
+// path and the exact three commands (start/stop/status) — no
+// wildcards, no other commands. GET reports the mode and returns the
+// exact sudoers specification + one-time install commands so the UI
+// can show them in a dialog before anything is installed. POST
+// { enabled } flips the mode (the kernel restarts in the new mode);
+// enabling fails while the helper is not installed.
+export interface RootKernelStatus {
+  supported: boolean
+  enabled: boolean
+  installed: boolean
+  helperPath: string
+  sudoersPath: string
+  sudoers: string
+  commands: string
 }
 
 // GET/PUT /api/control/extend (capability-gated 'extend'). The global

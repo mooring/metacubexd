@@ -1,6 +1,8 @@
 import type { ConfigPatchV1 } from '@metacubexd/config-editor'
 import type {
+  AutoSwitchConfig,
   ControlInfo,
+  ExtendConfig,
   GeoUpdateResult,
   KernelState,
   KernelVersions,
@@ -8,10 +10,9 @@ import type {
   ProfileEditorPreview,
   ProfileEditorSnapshot,
   ProfileMeta,
+  RootKernelStatus,
   SystemProxyState,
   TunStatus,
-  AutoSwitchConfig,
-  ExtendConfig,
   ValidateResult,
   WebdavBackupResult,
   WebdavCredentials,
@@ -265,5 +266,15 @@ export function useControlApi() {
     // Remove the privileged helper service entirely (tears TUN down to the
     // sidecar first if active). Echoes the post-uninstall TunStatus.
     uninstallTun: () => client.post('tun/uninstall').json<TunStatus>(),
+
+    // Root kernel mode (capability-gated 'root-kernel', macOS only).
+    // GET reports { supported, enabled, installed } plus the exact
+    // sudoers specification and install commands for the spec dialog;
+    // POST { enabled } flips the mode and echoes the same shape.
+    getRootKernel: () => client.get('kernel/root-helper').json<RootKernelStatus>(),
+    setRootKernel: (enabled: boolean) =>
+      client
+        .post('kernel/root-helper', { json: { enabled } })
+        .json<RootKernelStatus>(),
   }
 }

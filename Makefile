@@ -79,6 +79,18 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 	@if [ "$(UNAME_S)" = "Darwin" ]; then $(SUDO) chown -R $(TARGET_USER) $(DESTDIR)$(STATE_DIR); fi
 	$(SUDO) install -m 0755 $(SERVER_DIR)/mxserver-bin $(DESTDIR)$(PREFIX)/bin/mxserver
 	$(SUDO) install -m 0755 $(SERVER_DIR)/bin/mihomo $(DESTDIR)$(PREFIX)/bin/mihomo
+	@if [ "$(UNAME_S)" = "Darwin" ]; then \
+		$(SUDO) install -m 0755 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; \
+		$(SUDO) install -d $(DESTDIR)/Library/PrivilegedHelperTools $(DESTDIR)/etc/sudoers.d; \
+		$(SUDO) install -o root -m 0555 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)/Library/PrivilegedHelperTools/mxserver-kernel-helper; \
+		sudoers_tmp=$$(mktemp); \
+		printf '%s\n' "$(TARGET_USER) ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/mxserver-kernel-helper start, /Library/PrivilegedHelperTools/mxserver-kernel-helper stop, /Library/PrivilegedHelperTools/mxserver-kernel-helper status" > $$sudoers_tmp; \
+		if command -v visudo >/dev/null 2>&1; then visudo -cf $$sudoers_tmp >/dev/null || { rm -f $$sudoers_tmp; echo "install-server: the sudoers spec failed the visudo check - not installed"; exit 1; }; fi; \
+		$(SUDO) install -o root -m 0440 $$sudoers_tmp $(DESTDIR)/etc/sudoers.d/mxserver; \
+		rm -f $$sudoers_tmp; \
+		echo "root helper: installed /Library/PrivilegedHelperTools/mxserver-kernel-helper and /etc/sudoers.d/mxserver"; \
+		echo "             (passwordless sudo for user $(TARGET_USER), exactly: mxserver-kernel-helper start|stop|status - nothing else)"; \
+	fi
 	rm -rf $(DESTDIR)$(STATE_DIR)/ui
 	cp -r $(SERVER_DIR)/ui $(DESTDIR)$(STATE_DIR)/ui
 	@for f in geoip.metadb geosite.dat; do \
@@ -131,6 +143,7 @@ uninstall-server: ## Remove the system install (binaries, UI, service; keeps $(S
 	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl disable --now mxserver 2>/dev/null || true; fi
 	@if [ -z "$(DESTDIR)" ] && [ -x /sbin/openrc-run ]; then rc-service mxserver stop 2>/dev/null || true; rc-update del mxserver default 2>/dev/null || true; fi
 	$(SUDO) rm -f $(DESTDIR)$(PREFIX)/bin/mxserver $(DESTDIR)$(PREFIX)/bin/mihomo
+	@if [ "$(UNAME_S)" = "Darwin" ]; then $(SUDO) rm -f $(DESTDIR)/Library/PrivilegedHelperTools/mxserver-kernel-helper $(DESTDIR)/etc/sudoers.d/mxserver $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; fi
 	rm -rf $(DESTDIR)$(STATE_DIR)/ui
 	rm -f $(DESTDIR)/etc/systemd/system/mxserver.service $(DESTDIR)/etc/init.d/mxserver $(DESTDIR)$(AGENT_DIR)/com.metacubexd.mxserver.plist
 	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi

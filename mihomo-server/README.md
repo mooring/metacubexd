@@ -102,7 +102,7 @@ from mxserver — no separate agent needed:
 - `GET /api/control/info` reports the features mxserver implements:
   `profiles`, `kernel-control`, `logs-sse`, `kernel-version`,
   `geo-assets`, `runtime-config`, `tun`, `config-sections`, `extend`,
-  `autoswitch`.
+  `autoswitch`, and — on macOS only — `root-kernel`.
   Unimplemented features (system proxy, WebDAV backup, the visual
   config editor) stay hidden in the UI.
 - Render-time defaults: every rendered config gets `allow-lan: true`,
@@ -218,9 +218,33 @@ On macOS, run `make install-server` as your login user (not under
 sudo as a whole): it uses sudo only to install the binaries into
 `/usr/local/bin` and to create `/var/lib/mihomo-server`, which it
 then chowns to your user, so the agent and everything under the
-state dir are yours. Note the agent runs unprivileged — the
-dashboard, API and proxy ports work, but mihomo's TUN device needs
-root, so TUN stays off in this setup.
+state dir are yours. The agent runs unprivileged — the dashboard,
+API and proxy ports work, but mihomo's TUN device needs root.
+
+For TUN on macOS there is **root kernel mode** (Config page →
+TUN section → "Run Kernel as Root"). mxserver itself stays
+unprivileged and never holds your password; instead the kernel is
+launched as root through one fixed-path helper
+(`/Library/PrivilegedHelperTools/mxserver-kernel-helper`,
+root-owned, start/stop/status only, every path a fixed constant),
+granted by exactly one line in `/etc/sudoers.d/mxserver`:
+
+```
+<user> ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/mxserver-kernel-helper start, /Library/PrivilegedHelperTools/mxserver-kernel-helper stop, /Library/PrivilegedHelperTools/mxserver-kernel-helper status
+```
+
+Exact path, exact commands, no wildcards, nothing else.
+`make install-server` installs both files (the sudoers file is
+visudo-checked first); the Config page's specification dialog
+shows this same line plus the equivalent one-time Terminal
+commands, so the grant can be reviewed before — and audited
+after — installing it. `GET/POST /api/control/kernel/root-helper`
+reports and flips the mode; the choice persists in
+`<data>/kernel-root.txt` and the kernel restarts in the new mode.
+Root mode always runs `/usr/local/bin/mihomo` with the standard
+data dir — it refuses a managed kernel download or custom paths
+rather than silently running something else. On Linux the service
+already runs as root and none of this applies.
 
 Paths are overridable: `make install-server PREFIX=/usr
 STATE_DIR=/srv/mxserver`, and `DESTDIR=<dir>` stages the whole

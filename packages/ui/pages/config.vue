@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Config, DNSQuery } from '~/types'
 import { useMutation } from '@tanstack/vue-query'
+import { toast } from 'vue-sonner'
 import { useConfigActions, useRequest } from '~/composables/useApi'
 import { PORT_FIELDS, useGeneralConfig } from '~/composables/useGeneralConfig'
 import {
@@ -8,6 +9,7 @@ import {
   useUpdateConfigMutation,
   useVersionQuery,
 } from '~/composables/useQueries'
+import { useRootKernel } from '~/composables/useRootKernel'
 import {
   normalizeTunStack,
   tunStackOptions,
@@ -174,6 +176,52 @@ async function onUninstallHelper() {
   await tunConfig.onUninstall()
   // Uninstall tears TUN down to the sidecar, so reflect that in the toggle.
   tunForm.tunEnable = tunConfig.enabled.value
+}
+
+// Root kernel mode (macOS, capability 'root-kernel'). The kernel runs
+// as root through one fixed-path helper so it can create the TUN
+// device while mxserver stays unprivileged. Flipping the switch on
+// before the helper is installed opens the specification dialog
+// instead: it shows the exact sudoers line (exact path, exact three
+// commands, nothing else) and the one-time Terminal install commands.
+const rootKernel = useRootKernel()
+const rootKernelModal = ref<{ open: () => void; close: () => void }>()
+const rootKernelOn = ref(false)
+watch(
+  () => rootKernel.available.value,
+  (avail) => {
+    if (avail) void rootKernel.load()
+  },
+  { immediate: true },
+)
+watch(
+  () => rootKernel.status.value.enabled,
+  (enabled) => {
+    rootKernelOn.value = enabled
+  },
+)
+
+async function onRootKernelToggle() {
+  if (rootKernelOn.value && !rootKernel.status.value.installed) {
+    // Not installed yet: keep the switch off and show the spec.
+    rootKernelOn.value = false
+    rootKernelModal.value?.open()
+    return
+  }
+  const next = await rootKernel.setEnabled(rootKernelOn.value)
+  rootKernelOn.value = next
+    ? next.enabled
+    : rootKernel.status.value.enabled
+}
+
+async function copyRootKernelText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(t('rootKernelCopied'))
+  } catch {
+    // Clipboard unavailable (non-secure context) — the text stays
+    // visible and selectable in the dialog.
+  }
 }
 
 // DNS Query
@@ -760,6 +808,53 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
                     @change="saveTun({ device: tunForm.tunDevice })"
                   />
                 </div>
+
+                <!-- Root kernel mode (macOS, capability 'root-kernel'):
+                     the kernel runs as root via one fixed-path helper
+                     so TUN can be created while mxserver itself stays
+                     unprivileged. -->
+                <template v-if="rootKernel.available.value">
+                  <div
+                    class="flex items-center justify-between gap-4 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-content/5"
+                  >
+                    <div class="flex items-center gap-2 text-sm">
+                      <span class="pl-5">{{ t('rootKernelLabel') }}</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span
+                        v-if="rootKernel.busy.value"
+                        class="loading loading-xs loading-spinner text-primary"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="root-kernel-mode"
+                        v-model="rootKernelOn"
+                        type="checkbox"
+                        class="toggle toggle-primary"
+                        :disabled="rootKernel.busy.value"
+                        @change="onRootKernelToggle"
+                      />
+                    </div>
+                  </div>
+
+                  <p class="px-2 text-xs leading-relaxed opacity-60">
+                    {{ t('rootKernelDesc') }}
+                  </p>
+
+                  <p
+                    v-if="!rootKernel.status.value.installed"
+                    class="px-2 text-xs leading-relaxed text-warning"
+                  >
+                    {{ t('rootKernelNotInstalled') }}
+                  </p>
+
+                  <Button
+                    class="self-start btn-ghost btn-xs"
+                    @click="rootKernelModal?.open()"
+                  >
+                    {{ t('rootKernelViewSpec') }}
+                  </Button>
+                </template>
               </div>
 
               <!-- Port Settings -->
@@ -1843,6 +1938,72 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
       </div>
     </template>
   </div>
+
+  <!-- Root kernel sudoers specification: the EXACT grant the helper
+       needs — one file, one line, the exact helper path and the exact
+       three commands (start/stop/status), no wildcards, no other
+       commands — plus the one-time install commands to run in
+       Terminal. The dashboard never asks for or stores a password. -->
+  <Modal
+    ref="rootKernelModal"
+    :title="t('rootKernelDialogTitle')"
+    size="xl"
+  >
+    <div class="flex flex-col gap-4 text-sm">
+      <p class="leading-relaxed opacity-80">
+        {{ t('rootKernelDialogIntro') }}
+      </p>
+
+      <div>
+        <div class="mb-1 flex items-center justify-between gap-2">
+          <span class="font-mono text-xs font-semibold opacity-60">
+            {{ rootKernel.status.value.sudoersPath }}
+          </span>
+          <Button
+            class="btn-ghost btn-xs"
+            @click="copyRootKernelText(rootKernel.status.value.sudoers)"
+          >
+            {{ t('rootKernelCopy') }}
+          </Button>
+        </div>
+        <pre
+          class="overflow-x-auto rounded-lg bg-base-300 p-3 font-mono text-xs leading-relaxed"
+          >{{ rootKernel.status.value.sudoers }}</pre
+        >
+      </div>
+
+      <div>
+        <div class="mb-1 flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold tracking-wide opacity-60">
+            {{ t('rootKernelCommandsLabel') }}
+          </span>
+          <Button
+            class="btn-ghost btn-xs"
+            @click="copyRootKernelText(rootKernel.status.value.commands)"
+          >
+            {{ t('rootKernelCopy') }}
+          </Button>
+        </div>
+        <pre
+          class="overflow-x-auto rounded-lg bg-base-300 p-3 font-mono text-xs leading-relaxed"
+          >{{ rootKernel.status.value.commands }}</pre
+        >
+      </div>
+
+      <p class="text-xs leading-relaxed opacity-60">
+        {{ t('rootKernelDialogNote') }}
+      </p>
+    </div>
+
+    <template #actions>
+      <Button
+        class="btn-primary btn-sm"
+        @click="rootKernelModal?.close()"
+      >
+        {{ t('rootKernelClose') }}
+      </Button>
+    </template>
+  </Modal>
 </template>
 
 <style scoped>

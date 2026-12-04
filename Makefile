@@ -44,7 +44,7 @@ server: ## Build the Go control server binary
 	cd $(SERVER_DIR) && CGO_ENABLED=0 $(GO) build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .
 
 run: server ## Build and run the Go server (fetches missing assets first)
-	@test -f $(SERVER_DIR)/bin/mihomo || $(MAKE) assets
+	@test -x $(SERVER_DIR)/bin/mihomo && $(SERVER_DIR)/bin/mihomo -v >/dev/null 2>&1 || $(MAKE) assets
 	@test -d $(SERVER_DIR)/ui || $(MAKE) assets
 	cd $(SERVER_DIR) && ./mxserver-bin -mihomo ./bin/mihomo
 
@@ -72,7 +72,7 @@ endif
 
 install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bin, UI + geodata + state to $(STATE_DIR), init service)
 	@test -n "$(DESTDIR)" || [ "$(UNAME_S)" = "Darwin" ] || [ "$$(id -u)" = "0" ] || { echo "install-server: needs root — run: sudo make install-server (or stage with DESTDIR=<dir>)"; exit 1; }
-	@test -f $(SERVER_DIR)/bin/mihomo || $(MAKE) assets
+	@test -x $(SERVER_DIR)/bin/mihomo && $(SERVER_DIR)/bin/mihomo -v >/dev/null 2>&1 || $(MAKE) assets
 	$(MAKE) ui
 	$(SUDO) install -d $(DESTDIR)$(PREFIX)/bin
 	$(SUDO) install -d $(DESTDIR)$(STATE_DIR)/data $(DESTDIR)$(STATE_DIR)/profiles

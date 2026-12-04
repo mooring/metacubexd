@@ -794,6 +794,12 @@ func (s *Server) validateConfigFile(path string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.cfg.MihomoBin, "-t", "-d", s.cfg.DataDir, "-f", path)
 	if b, err := cmd.CombinedOutput(); err != nil {
+		if strings.TrimSpace(string(b)) == "" {
+			// No output at all means the binary itself could not
+			// run (wrong platform, corrupt) — say so, instead of
+			// blaming the config with an empty reason.
+			return fmt.Errorf("mihomo -t could not run %s: %w", s.cfg.MihomoBin, err)
+		}
 		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 		if len(lines) > 6 {
 			lines = lines[len(lines)-6:]

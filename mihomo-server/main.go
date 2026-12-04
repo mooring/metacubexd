@@ -853,7 +853,48 @@ func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool
 	return s.kernel.Start()
 }
 
-// renderActive re-renders data/config.yaml from the active profile.
+// bootstrapProfile is the fallback config rendered when no profile
+// is active: the kernel runs API-only — no proxy ports, no TUN, no
+// rules — so the dashboard can connect and log in on a fresh install
+// before any profile exists. Activating a profile replaces it
+// through the normal path.
+const bootstrapProfile = `mode: rule
+log-level: info
+tun:
+  enable: false
+proxies: []
+proxy-groups: []
+rules: []
+`
+
+// renderBootstrap renders the no-profile fallback config to
+// data/config.yaml (validated, atomically swapped; the .bak rollback
+// copy is not rotated — activation owns it).
+func (s *Server) renderBootstrap() {
+	out, err := s.renderContent([]byte(bootstrapProfile), nil, ExtendConfig{}, AutoSwitchConfig{})
+	if err != nil {
+		log.Printf("render bootstrap: %v", err)
+		return
+	}
+	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
+	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+		log.Printf("render bootstrap: %v", err)
+		return
+	}
+	if err := s.validateConfigFile(tmp); err != nil {
+		os.Remove(tmp) //nolint:errcheck
+		log.Printf("render bootstrap: fallback config does not validate, kernel left stopped: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, s.kernel.cfgPath); err != nil {
+		log.Printf("render bootstrap: %v", err)
+		return
+	}
+	log.Printf("render: no active profile — wrote API-only bootstrap config so the dashboard can log in")
+}
+
+// renderActive re-renders data/config.yaml from the active profile,
+// or the API-only bootstrap config when no profile is active.
 // Section saves with restart:false only touch the stored profile, so
 // without this a kernel (re)start would boot the stale config left by
 // the last activation and the dashboard would read the old values
@@ -863,6 +904,7 @@ func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool
 func (s *Server) renderActive() {
 	name := s.activeName()
 	if name == "" {
+		s.renderBootstrap()
 		return
 	}
 	s.ensureGeodata(false)
@@ -2668,7 +2710,7 @@ func main() {
 	flag.StringVar(&cfg.MihomoBin, "mihomo", envOr("MIHOMO_BIN", ""), "path to the mihomo binary")
 	flag.StringVar(&cfg.APIAddr, "api-addr", envOr("CLASH_API_ADDR", "0.0.0.0:9090"), "external-controller for the active config")
 	flag.BoolVar(&cfg.Validate, "validate", true, "run `mihomo -t` before activating a config")
-	flag.BoolVar(&cfg.Autostart, "autostart", true, "start the kernel on boot if an active config exists")
+	flag.BoolVar(&cfg.Autostart, "autostart", true, "start the kernel on boot (with the bootstrap config when no profile is active)")
 	flag.Parse()
 
 	cfg.Token = os.Getenv("CONTROL_TOKEN")

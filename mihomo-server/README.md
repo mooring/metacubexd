@@ -48,6 +48,10 @@ CONTROL_TOKEN=$(openssl rand -hex 24) CLASH_SECRET=$(openssl rand -hex 24) \
   profile file itself says.
 - If the tokens are not set in the environment, mxserver generates them and
   prints them once in its startup log.
+- With no profile active yet, the kernel still starts — on an
+  API-only bootstrap config (no proxy ports, no TUN, no rules) — so
+  the dashboard can connect and log in on a fresh install; import a
+  profile and activate it to start the core on it.
 - First activation downloads the GeoIP database into `data/` (the kernel
   does this itself); on restricted networks, drop a `geoip.metadb` there
   manually.

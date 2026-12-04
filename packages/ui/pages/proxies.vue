@@ -511,8 +511,8 @@ const ProxyGroupTitle = defineComponent({
     // Keyword auto-switch (capability-gated 'autoswitch'): the group's
     // find-box text is the keyword. The toggle persists {keyword,
     // enabled} to the agent, which renders this group as a url-test
-    // group over only the matching members. The bar under the title
-    // shows the keyword's coverage of the group.
+    // group over only the matching members. A small tag beside the
+    // speed badge shows the keyword's coverage of the group.
     const autoSwitch = useAutoSwitch()
     const asEntry = computed(() =>
       autoSwitch.entryFor(props.proxyGroup.name),
@@ -532,7 +532,7 @@ const ProxyGroupTitle = defineComponent({
             (asMatched.value / props.sortedProxyNames.length) * 100,
           ),
     )
-    const showKeywordBar = computed(
+    const showKeywordTag = computed(
       () =>
         autoSwitch.available.value &&
         (asQuery.value.trim().length > 0 || !!asEntry.value),
@@ -743,6 +743,22 @@ const ProxyGroupTitle = defineComponent({
             { class: 'badge badge-secondary badge-sm' },
             `${formatBytes(connectionsStore.speedGroupByName[props.proxyGroup.name] || 0)}/s`,
           ),
+          // Keyword coverage tag, styled like the speed badge:
+          // a robot when auto-switch is on, then matched/total and
+          // the percentage — no separate bar under the title.
+          showKeywordTag.value &&
+            h(
+              'div',
+              {
+                class: 'badge badge-secondary badge-sm',
+                'data-testid': 'proxy-group-keyword-tag',
+                'data-proxy-group': props.proxyGroup.name,
+                title: asEntry.value?.enabled
+                  ? t('autoSwitch')
+                  : t('filterNodesByName'),
+              },
+              `${asEntry.value?.enabled ? '🤖 ' : ''}${asMatched.value}/${props.sortedProxyNames.length} ${asPct.value}%`,
+            ),
         ]),
         !proxiesStore.collapsedMap[props.proxyGroup.name] &&
           h(ProxyNodePreview, {
@@ -752,53 +768,6 @@ const ProxyGroupTitle = defineComponent({
             onSelect: (name: string) =>
               proxiesStore.selectProxyInGroup(props.proxyGroup, name),
           }),
-        // Keyword coverage bar, below the group's delay/test row:
-        // matched members over total members for the find-box keyword.
-        showKeywordBar.value &&
-          h(
-            'div',
-            {
-              class: 'flex flex-col gap-1',
-              'data-testid': 'proxy-group-keyword-bar',
-              'data-proxy-group': props.proxyGroup.name,
-            },
-            [
-              h(
-                'div',
-                {
-                  class:
-                    'flex items-center justify-between text-[0.7rem] text-base-content/50',
-                },
-                [
-                  h(
-                    'span',
-                    {},
-                    asEntry.value?.enabled
-                      ? t('autoSwitch')
-                      : t('filterNodesByName'),
-                  ),
-                  h(
-                    'span',
-                    {},
-                    `${asMatched.value}/${props.sortedProxyNames.length} · ${asPct.value}%`,
-                  ),
-                ],
-              ),
-              h(
-                'div',
-                {
-                  class:
-                    'h-1.5 w-full overflow-hidden rounded-full bg-base-content/10',
-                },
-                [
-                  h('div', {
-                    class: `h-full rounded-full transition-all duration-300 ${asPct.value === 0 ? 'bg-error' : 'bg-primary'}`,
-                    style: { width: `${asPct.value}%` },
-                  }),
-                ],
-              ),
-            ],
-          ),
       ])
   },
 })

@@ -1,34 +1,52 @@
 <script setup lang="ts">
-import { toast } from 'vue-sonner'
+import type { ExtendRuleRow } from '~/utils/extendRule'
 
-// Global rules extend (capability-gated 'extend'), Clash Verge style:
-// prepend rules run before every profile's own rules, append rules
-// after them, and delete removes exact-matching rules from a
+import { toast } from 'vue-sonner'
+import {
+  isExtendRuleComplete,
+  parseExtendRule,
+  serializeExtendRule,
+} from '~/utils/extendRule'
+
+// Global rules extend (capability-gated 'extend'), Clash Verge
+// style: prepend rules run before every profile's own rules, append
+// rules after them, and delete removes exact-matching rules from a
 // profile's list. One global extend applies to all profiles; saving
 // re-applies the active profile so the change is live immediately.
+// Each list is edited structurally — rule type, content, policy —
+// through ExtendRulesSection.
 const { t } = useI18n()
 const api = useControlApi()
 const { hasFeature, ready } = useControlInfo()
+const proxiesStore = useProxiesStore()
 
-const prepend = ref('')
-const append = ref('')
-const del = ref('')
+const prependRows = ref<ExtendRuleRow[]>([])
+const appendRows = ref<ExtendRuleRow[]>([])
+const deleteRows = ref<ExtendRuleRow[]>([])
 const loading = ref(true)
 const saving = ref(false)
 
-const toText = (rules: string[]) => rules.join('\n')
-const toRules = (text: string) =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
+// Policy suggestions for the editors: the builtins, then every
+// group and node of the active profile — the same targets the
+// agent validates extend rules against. The field stays free-text
+// so a target from another profile can still be entered.
+const policies = computed(() => {
+  const names = proxiesStore.proxies.map((p) => p.name)
+  return [...new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', ...names])]
+})
+
+const toRows = (rules: string[]) => rules.map((r) => parseExtendRule(r))
+const toRules = (rows: ExtendRuleRow[]) => rows.map((r) => serializeExtendRule(r))
 
 onMounted(async () => {
+  // Policy options come from the live proxy list; a failure there
+  // only empties the suggestions, never blocks the editor.
+  void proxiesStore.fetchProxies().catch(() => {})
   try {
     const ext = await api.getExtend()
-    prepend.value = toText(ext.prepend)
-    append.value = toText(ext.append)
-    del.value = toText(ext.delete)
+    prependRows.value = toRows(ext.prepend)
+    appendRows.value = toRows(ext.append)
+    deleteRows.value = toRows(ext.delete)
   } catch (e) {
     toast.error(t('extendLoadFailed'), {
       description: e instanceof Error ? e.message : String(e),
@@ -39,17 +57,22 @@ onMounted(async () => {
 })
 
 async function onSave() {
+  const all = [...prependRows.value, ...appendRows.value, ...deleteRows.value]
+  if (!all.every((r) => isExtendRuleComplete(r))) {
+    toast.error(t('extendInvalidRule'))
+    return
+  }
   saving.value = true
   try {
     const ext = await api.setExtend({
-      prepend: toRules(prepend.value),
-      append: toRules(append.value),
-      delete: toRules(del.value),
+      prepend: toRules(prependRows.value),
+      append: toRules(appendRows.value),
+      delete: toRules(deleteRows.value),
     })
     // Echo back the server's cleaned lists (trimmed, empties dropped).
-    prepend.value = toText(ext.prepend)
-    append.value = toText(ext.append)
-    del.value = toText(ext.delete)
+    prependRows.value = toRows(ext.prepend)
+    appendRows.value = toRows(ext.append)
+    deleteRows.value = toRows(ext.delete)
     toast.success(t('extendSaved'))
   } catch (e) {
     toast.error(t('extendSaveFailed'), {
@@ -76,36 +99,26 @@ async function onSave() {
         <p class="text-sm opacity-60">{{ t('extendDescription') }}</p>
       </div>
 
-      <div class="flex flex-col gap-2">
-        <label class="text-sm font-medium">{{ t('extendPrepend') }}</label>
-        <textarea
-          v-model="prepend"
-          class="textarea textarea-bordered w-full font-mono text-xs"
-          rows="12"
-          spellcheck="false"
-          placeholder="IP-CIDR,192.168.0.0/24,DIRECT,no-resolve"
-        />
-      </div>
+      <ExtendRulesSection
+        v-model="prependRows"
+        :title="t('extendPrepend')"
+        :policies="policies"
+        datalist-id="extend-prepend-policies"
+      />
 
-      <div class="flex flex-col gap-2">
-        <label class="text-sm font-medium">{{ t('extendAppend') }}</label>
-        <textarea
-          v-model="append"
-          class="textarea textarea-bordered w-full font-mono text-xs"
-          rows="6"
-          spellcheck="false"
-        />
-      </div>
+      <ExtendRulesSection
+        v-model="appendRows"
+        :title="t('extendAppend')"
+        :policies="policies"
+        datalist-id="extend-append-policies"
+      />
 
-      <div class="flex flex-col gap-2">
-        <label class="text-sm font-medium">{{ t('extendDelete') }}</label>
-        <textarea
-          v-model="del"
-          class="textarea textarea-bordered w-full font-mono text-xs"
-          rows="6"
-          spellcheck="false"
-        />
-      </div>
+      <ExtendRulesSection
+        v-model="deleteRows"
+        :title="t('extendDelete')"
+        :policies="policies"
+        datalist-id="extend-delete-policies"
+      />
 
       <div>
         <button

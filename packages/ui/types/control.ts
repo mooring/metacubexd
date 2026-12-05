@@ -238,13 +238,17 @@ export interface ExtendConfig {
 
 // GET/PUT /api/control/autoswitch (capability-gated 'autoswitch').
 // Per-group auto-switch: the keyword is the group's find-box text
-// (case-insensitive substring, '|' separates alternatives). When
-// enabled, the agent renders that group as a url-test group over
-// only the members matching the keyword. PUT echoes the saved
-// config and re-applies the active profile.
+// (case-insensitive substring, '|' separates alternatives) and
+// protocols are the group's protocol-filter tokens (udp|xudp|tfo,
+// type:<lowercase>). When enabled, the agent renders that group as
+// a url-test group over only the members matching BOTH — so the
+// kernel's automatic selection runs inside the same subset the
+// dashboard's filters show. PUT echoes the saved config and
+// re-applies the active profile.
 export interface AutoSwitchGroupConfig {
   keyword: string
   enabled: boolean
+  protocols?: string[]
 }
 
 export interface AutoSwitchConfig {

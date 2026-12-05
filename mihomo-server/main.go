@@ -2369,16 +2369,22 @@ func applySectionValue(root *yaml.Node, key string, value any) error {
 // AutoSwitchConfig maps a proxy-group name to its auto-switch setting.
 // The keyword is the same text the dashboard's per-group find box
 // holds: a case-insensitive substring ('|' separates alternatives).
-// When enabled, the group is rendered as a url-test group over only
-// the members whose names match the keyword. One global file applies
-// to every profile at render time; stored profiles are never modified.
+// Protocols are the dashboard's per-group protocol filter tokens
+// (capabilities udp|xudp|tfo, types type:<lowercase>) for the same
+// group. When enabled, the group is rendered as a url-test group
+// over only the members matching BOTH the keyword and the protocol
+// selection — so the kernel's automatic selection runs inside the
+// same subset the user filtered to in the dashboard. One global
+// file applies to every profile at render time; stored profiles
+// are never modified.
 type AutoSwitchConfig struct {
 	Groups map[string]AutoSwitchGroup `yaml:"groups" json:"groups"`
 }
 
 type AutoSwitchGroup struct {
-	Keyword string `yaml:"keyword" json:"keyword"`
-	Enabled bool   `yaml:"enabled" json:"enabled"`
+	Keyword   string   `yaml:"keyword" json:"keyword"`
+	Enabled   bool     `yaml:"enabled" json:"enabled"`
+	Protocols []string `yaml:"protocols,omitempty" json:"protocols,omitempty"`
 }
 
 func (s *Server) autoSwitchPath() string {
@@ -2430,6 +2436,211 @@ func keywordMatches(name string, alternatives []string) bool {
 	return false
 }
 
+// cleanProtocolOptions normalizes protocol filter tokens to the
+// dashboard's vocabulary — capabilities udp|xudp|tfo and types
+// type:<lowercase mihomo type> — deduplicated, anything else dropped.
+func cleanProtocolOptions(opts []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, o := range opts {
+		o = strings.ToLower(strings.TrimSpace(o))
+		if o == "" || seen[o] {
+			continue
+		}
+		if o != "udp" && o != "xudp" && o != "tfo" &&
+			!(strings.HasPrefix(o, "type:") && len(o) > len("type:")) {
+			continue
+		}
+		seen[o] = true
+		out = append(out, o)
+	}
+	return out
+}
+
+// nodeMeta is the render-time view of one member's protocol facts,
+// resolved from the profile document itself (the kernel is not
+// consulted at render time). It mirrors what the dashboard's
+// protocol filter sees in the kernel's proxy list as closely as
+// static config allows.
+type nodeMeta struct {
+	typ  string // lowercase mihomo type
+	udp  bool
+	xudp bool
+	tfo  bool
+}
+
+// inherentUDPTypes are transports that are UDP by construction —
+// the kernel reports udp for them with or without the flag
+// (verified against the kernel's /proxies output; wireguard is
+// notably NOT one of them — its adapter reports udp false).
+var inherentUDPTypes = map[string]bool{
+	"hysteria": true, "hysteria2": true, "tuic": true,
+}
+
+func boolField(m *yaml.Node, key string) (value, present bool) {
+	n := mapGet(m, key)
+	if n == nil {
+		return false, false
+	}
+	return n.Value == "true", true
+}
+
+func stringField(m *yaml.Node, key string) string {
+	n := mapGet(m, key)
+	if n == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(n.Value))
+}
+
+// buildNodeMetaIndex resolves protocol facts for every name a group
+// member can reference: proxies from their own definitions; groups
+// aggregated over their static members (only udp rolls up — any
+// member — matching what the kernel reports for group entries).
+// Names with no definition in the document (provider members,
+// builtins) stay absent from the index, and a non-empty protocol
+// selection never matches an absent name — the dashboard's rule for
+// nodes it cannot describe.
+func buildNodeMetaIndex(root *yaml.Node) map[string]nodeMeta {
+	index := map[string]nodeMeta{}
+	if proxies := mapGet(root, "proxies"); proxies != nil && proxies.Kind == yaml.SequenceNode {
+		for _, p := range proxies.Content {
+			if p.Kind != yaml.MappingNode {
+				continue
+			}
+			name := mapGet(p, "name")
+			if name == nil || name.Value == "" {
+				continue
+			}
+			meta := nodeMeta{}
+			if t := mapGet(p, "type"); t != nil {
+				meta.typ = strings.ToLower(t.Value)
+			}
+			// udp, mirroring the kernel's reported value: UDP-native
+			// transports always report true; http and wireguard
+			// always report false (the flag is ignored there);
+			// everything else reports the profile's udp flag.
+			switch {
+			case inherentUDPTypes[meta.typ]:
+				meta.udp = true
+			case meta.typ == "http" || meta.typ == "wireguard":
+				meta.udp = false
+			default:
+				if v, ok := boolField(p, "udp"); ok {
+					meta.udp = v
+				}
+			}
+			// xudp, also kernel-mirrored: it is the packet-encoding
+			// choice, not a general capability. vless defaults to
+			// xudp encoding (anything but packetaddr reports true),
+			// vmess reports true only with packet-encoding: xudp,
+			// and every other transport reports false.
+			switch pe := stringField(p, "packet-encoding"); meta.typ {
+			case "vless":
+				meta.xudp = pe != "packetaddr"
+			case "vmess":
+				meta.xudp = pe == "xudp"
+			}
+			if v, ok := boolField(p, "tfo"); ok {
+				meta.tfo = v
+			}
+			index[name.Value] = meta
+		}
+	}
+	groups := mapGet(root, "proxy-groups")
+	if groups == nil || groups.Kind != yaml.SequenceNode {
+		return index
+	}
+	members := map[string][]string{}
+	groupType := map[string]string{}
+	for _, g := range groups.Content {
+		if g.Kind != yaml.MappingNode {
+			continue
+		}
+		name := mapGet(g, "name")
+		if name == nil || name.Value == "" {
+			continue
+		}
+		if t := mapGet(g, "type"); t != nil {
+			groupType[name.Value] = strings.ToLower(t.Value)
+		}
+		if ps := mapGet(g, "proxies"); ps != nil && ps.Kind == yaml.SequenceNode {
+			for _, m := range ps.Content {
+				members[name.Value] = append(members[name.Value], m.Value)
+			}
+		}
+	}
+	// Group metas depend on member metas (groups can nest), so
+	// resolve with memoized recursion and a cycle guard. Only udp
+	// rolls up (any member) — the kernel reports a group's own
+	// xudp and tfo as false even when members have them.
+	var resolve func(name string, visiting map[string]bool) nodeMeta
+	resolve = func(name string, visiting map[string]bool) nodeMeta {
+		if meta, ok := index[name]; ok {
+			return meta
+		}
+		meta := nodeMeta{typ: groupType[name]}
+		if visiting[name] {
+			return meta
+		}
+		visiting[name] = true
+		for _, member := range members[name] {
+			mm := resolve(member, visiting)
+			meta.udp = meta.udp || mm.udp
+		}
+		delete(visiting, name)
+		index[name] = meta
+		return meta
+	}
+	for name := range members {
+		resolve(name, map[string]bool{})
+	}
+	return index
+}
+
+// protocolMatches mirrors the dashboard's matchesProxyFilterOptions
+// over render-time meta: capability tokens OR together, type tokens
+// OR together, the two facets AND; an empty selection matches all.
+func protocolMatches(meta nodeMeta, known bool, opts []string) bool {
+	if len(opts) == 0 {
+		return true
+	}
+	if !known {
+		return false
+	}
+	var caps, types []string
+	for _, o := range opts {
+		if strings.HasPrefix(o, "type:") {
+			types = append(types, strings.TrimPrefix(o, "type:"))
+		} else {
+			caps = append(caps, o)
+		}
+	}
+	if len(caps) > 0 {
+		ok := false
+		for _, c := range caps {
+			switch c {
+			case "udp":
+				ok = ok || meta.udp
+			case "xudp":
+				ok = ok || meta.xudp
+			case "tfo":
+				ok = ok || meta.tfo
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	for _, t := range types {
+		if meta.typ != t {
+			continue
+		}
+		return true
+	}
+	return len(types) == 0
+}
+
 // keywordFilterRegex renders the alternatives as a mihomo `filter`
 // regex with substring semantics, for groups whose members come from
 // providers / include-all instead of an explicit proxies list.
@@ -2442,8 +2653,9 @@ func keywordFilterRegex(alternatives []string) string {
 }
 
 // applyAutoSwitch rewrites the proxy-groups of a rendered document
-// per the auto-switch config. A group whose keyword matches nothing
-// is left untouched — an emptied group would be a dead group.
+// per the auto-switch config. A group whose keyword + protocol
+// selection matches nothing is left untouched — an emptied group
+// would be a dead group.
 func applyAutoSwitch(root *yaml.Node, asw AutoSwitchConfig) {
 	if len(asw.Groups) == 0 {
 		return
@@ -2452,6 +2664,7 @@ func applyAutoSwitch(root *yaml.Node, asw AutoSwitchConfig) {
 	if groups == nil || groups.Kind != yaml.SequenceNode {
 		return
 	}
+	var metaIndex map[string]nodeMeta // built lazily, only if a group needs it
 	for _, g := range groups.Content {
 		if g.Kind != yaml.MappingNode {
 			continue
@@ -2465,16 +2678,27 @@ func applyAutoSwitch(root *yaml.Node, asw AutoSwitchConfig) {
 			continue
 		}
 		alts := keywordAlternatives(setting.Keyword)
-		if len(alts) == 0 {
+		opts := cleanProtocolOptions(setting.Protocols)
+		if len(alts) == 0 && len(opts) == 0 {
 			continue
 		}
 		restricted := false
 		if proxies := mapGet(g, "proxies"); proxies != nil && proxies.Kind == yaml.SequenceNode {
 			matched := make([]*yaml.Node, 0, len(proxies.Content))
 			for _, member := range proxies.Content {
-				if keywordMatches(member.Value, alts) {
-					matched = append(matched, member)
+				if len(alts) > 0 && !keywordMatches(member.Value, alts) {
+					continue
 				}
+				if len(opts) > 0 {
+					if metaIndex == nil {
+						metaIndex = buildNodeMetaIndex(root)
+					}
+					meta, known := metaIndex[member.Value]
+					if !protocolMatches(meta, known, opts) {
+						continue
+					}
+				}
+				matched = append(matched, member)
 			}
 			if len(matched) == 0 {
 				continue
@@ -2483,9 +2707,13 @@ func applyAutoSwitch(root *yaml.Node, asw AutoSwitchConfig) {
 			restricted = true
 		}
 		// Members pulled in via providers / include-all are filtered
-		// with mihomo's own filter (substring regex).
-		if mapGet(g, "use") != nil || mapGet(g, "include-all") != nil ||
-			mapGet(g, "include-all-proxies") != nil || mapGet(g, "include-all-providers") != nil {
+		// by keyword with mihomo's own filter (substring regex).
+		// Protocol options cannot be applied to them: their protocol
+		// facts exist only in the kernel at runtime, and mihomo's
+		// group filter is name-based — provider-fed groups keep
+		// keyword-only scoping.
+		if len(alts) > 0 && (mapGet(g, "use") != nil || mapGet(g, "include-all") != nil ||
+			mapGet(g, "include-all-proxies") != nil || mapGet(g, "include-all-providers") != nil) {
 			mapSet(g, "filter", strNode(keywordFilterRegex(alts)))
 			restricted = true
 		}
@@ -2528,9 +2756,10 @@ func (s *Server) handleSetAutoSwitch(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			continue
 		}
-		// Entries with neither a keyword nor the switch on carry no
-		// information; dropping them keeps the file minimal.
-		if g.Keyword = strings.TrimSpace(g.Keyword); g.Keyword == "" && !g.Enabled {
+		g.Protocols = cleanProtocolOptions(g.Protocols)
+		// Entries with no keyword, no protocols and the switch off
+		// carry no information; dropping them keeps the file minimal.
+		if g.Keyword = strings.TrimSpace(g.Keyword); g.Keyword == "" && !g.Enabled && len(g.Protocols) == 0 {
 			continue
 		}
 		cfg.Groups[name] = g

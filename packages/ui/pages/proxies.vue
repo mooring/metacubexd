@@ -753,6 +753,18 @@ const ProxyGroupTitle = defineComponent({
       () => configStore.proxyGroupSearchQueries[props.proxyGroup.name] ?? '',
     )
     watch(asQuery, (q) => autoSwitch.syncKeyword(props.proxyGroup.name, q))
+    // The group's protocol filter rides along with the keyword:
+    // while the group has an auto-switch entry, popup edits sync to
+    // the agent (debounced), so the rendered url-test group — and
+    // with it the kernel's automatic selection — is scoped by the
+    // protocol selection as well. Without an entry it stays a
+    // purely local display filter.
+    const asProto = computed(
+      () => configStore.proxyGroupFilterOptions[props.proxyGroup.name] ?? [],
+    )
+    watch(asProto, (opts) =>
+      autoSwitch.syncProtocols(props.proxyGroup.name, opts),
+    )
     const asMatched = computed(
       () =>
         filterProxiesByName(props.sortedProxyNames, asQuery.value).length,
@@ -854,6 +866,7 @@ const ProxyGroupTitle = defineComponent({
                         autoSwitch.setGroup(props.proxyGroup.name, {
                           keyword: asQuery.value,
                           enabled: !asEntry.value?.enabled,
+                          protocols: [...asProto.value],
                         })
                       },
                     },

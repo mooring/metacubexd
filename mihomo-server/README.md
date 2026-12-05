@@ -121,16 +121,31 @@ from mxserver — no separate agent needed:
   page (sidebar) with one editor per list.
 - Per-group keyword auto-switch: `GET/PUT /api/control/autoswitch`
   manages `<data>/autoswitch.yaml` (`{groups: {<name>: {keyword,
-  enabled}}}`). The keyword is the text of the group's find box on
-  the Proxies page (case-insensitive substring, `|` separates
-  alternatives). An enabled group is rendered as a `url-test` group
-  over only its matching members (tolerance 100 ms, interval 180 s,
-  timeout 5 s, 3 failed checks to drop a node); a group that is
-  already automatic keeps its own health-check tuning and only its
-  membership is restricted, and a keyword matching nothing leaves
-  the group untouched. Stored profiles are never modified. The
-  Proxies page shows a toggle beside each group's find box and a
-  keyword-coverage bar (matched/total) under the group header.
+  enabled, protocols}}}`). The keyword is the text of the group's
+  find box on the Proxies page (case-insensitive substring, `|`
+  separates alternatives); `protocols` are the group's protocol
+  filter tokens (`udp|xudp|tfo`, `type:<lowercase type>`) from the
+  group's funnel popup. An enabled group is rendered as a `url-test`
+  group over only the members matching BOTH (tolerance 100 ms,
+  interval 180 s, timeout 5 s, 3 failed checks to drop a node) — so
+  the kernel's automatic selection runs inside the same subset the
+  dashboard's keyword + protocol filters show. Protocol facts are
+  resolved from the profile at render time, mirroring the kernel's
+  reported values (udp: explicit flag, always true for
+  hysteria/hysteria2/tuic, always false for http/wireguard; xudp:
+  the packet-encoding choice — vless true unless `packetaddr`,
+  vmess only with `packet-encoding: xudp`, everything else false;
+  group members roll up udp only). Protocol scoping applies to
+  groups with an explicit member list; provider-fed groups keep
+  keyword-only scoping (mihomo's group `filter` is name-based). A
+  group that is already automatic keeps its own health-check
+  tuning and only its membership is restricted, and a selection
+  matching nothing leaves the group untouched. Stored profiles are
+  never modified. The Proxies page shows a toggle beside each
+  group's find box and a keyword-coverage bar (matched/total)
+  under the group header; while a group has an auto-switch entry,
+  its protocol popup edits sync to the agent (debounced) and
+  re-render the group.
 - Config edits in the dashboard are saved, not just hot-applied:
   `GET/PUT /api/control/config/section` reads/updates one top-level
   section of the active profile (map values merge like a mihomo

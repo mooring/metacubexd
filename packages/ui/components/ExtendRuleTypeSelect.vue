@@ -110,7 +110,7 @@ function onSearchKeydown(e: KeyboardEvent) {
     <button
       ref="reference"
       type="button"
-      class="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-base-content/20 bg-base-100 px-2.5 text-sm transition-colors hover:border-primary/40"
+      class="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-base-content/20 bg-base-100 px-2.5 text-left text-sm transition-colors hover:border-primary/40"
       :class="{ 'border-primary/40': isOpen }"
       aria-haspopup="menu"
       :aria-expanded="isOpen"
@@ -169,7 +169,7 @@ function onSearchKeydown(e: KeyboardEvent) {
               type="button"
               role="menuitem"
               :aria-current="t === modelValue"
-              class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm text-base-content transition-colors hover:bg-base-content/8"
+              class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm text-base-content transition-colors hover:bg-base-content/8"
               :class="{ 'bg-primary/15 text-primary': t === modelValue }"
               @click="select(t)"
             >

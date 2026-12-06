@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   explainExtendRule,
   EXTEND_RULE_DESCRIPTIONS,
+  EXTEND_RULE_EXAMPLES,
   EXTEND_RULE_TYPES,
   filterExtendRules,
   isExtendRuleComplete,
@@ -323,6 +324,26 @@ describe('utils/extendRule explain', () => {
       'condition must not match → PROXY',
     )
     expect(explain('MATCH,DIRECT')?.text).toBe('all remaining traffic → DIRECT')
+  })
+
+  it('has a reference-table example for every type', () => {
+    for (const t of EXTEND_RULE_TYPES) {
+      const ex = EXTEND_RULE_EXAMPLES[t]
+      expect(ex, t).toBeTruthy()
+      expect(ex?.policy, t).toBeTruthy()
+      // MATCH is the only type without a content.
+      if (t !== 'MATCH') expect(ex?.content, t).toBeTruthy()
+    }
+    expect(Object.keys(EXTEND_RULE_EXAMPLES)).toHaveLength(
+      EXTEND_RULE_TYPES.length,
+    )
+    expect(EXTEND_RULE_EXAMPLES['IP-CIDR']).toEqual({
+      content: '127.0.0.0/8',
+      policy: 'DIRECT',
+    })
+    expect(EXTEND_RULE_EXAMPLES.AND?.content).toBe(
+      '((DOMAIN,baidu.com),(NETWORK,UDP))',
+    )
   })
 
   it('has a picker definition for every type and no extras', () => {

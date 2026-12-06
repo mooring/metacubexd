@@ -112,6 +112,53 @@ export const EXTEND_RULE_DESCRIPTIONS: Record<string, string> = {
   'MATCH': 'Match all remaining traffic',
 }
 
+export interface ExtendRuleExample {
+  content: string
+  policy: string
+}
+
+// One worked example per type (from the mihomo docs), shown in
+// the Extend page's type reference table. MATCH has no content.
+export const EXTEND_RULE_EXAMPLES: Record<string, ExtendRuleExample> = {
+  'DOMAIN': { content: 'ad.com', policy: 'REJECT' },
+  'DOMAIN-SUFFIX': { content: 'google.com', policy: 'PROXY' },
+  'DOMAIN-KEYWORD': { content: 'google', policy: 'PROXY' },
+  'DOMAIN-WILDCARD': { content: '*.google.com', policy: 'PROXY' },
+  'DOMAIN-REGEX': { content: '^abc.*com', policy: 'PROXY' },
+  'GEOSITE': { content: 'youtube', policy: 'PROXY' },
+  'IP-CIDR': { content: '127.0.0.0/8', policy: 'DIRECT' },
+  'IP-CIDR6': { content: '2620:0:2d0:200::7/32', policy: 'DIRECT' },
+  'IP-SUFFIX': { content: '8.8.8.8/24', policy: 'DIRECT' },
+  'IP-ASN': { content: '13335', policy: 'DIRECT' },
+  'GEOIP': { content: 'CN', policy: 'DIRECT' },
+  'SRC-GEOIP': { content: 'cn', policy: 'DIRECT' },
+  'SRC-IP-ASN': { content: '9808', policy: 'DIRECT' },
+  'SRC-IP-CIDR': { content: '192.168.1.201/32', policy: 'DIRECT' },
+  'SRC-IP-SUFFIX': { content: '192.168.1.201/8', policy: 'DIRECT' },
+  'DST-PORT': { content: '80', policy: 'DIRECT' },
+  'SRC-PORT': { content: '7777', policy: 'DIRECT' },
+  'IN-PORT': { content: '7890', policy: 'PROXY' },
+  'IN-TYPE': { content: 'SOCKS', policy: 'PROXY' },
+  'IN-USER': { content: 'mihomo', policy: 'PROXY' },
+  'IN-NAME': { content: 'ss', policy: 'PROXY' },
+  'REMATCH-NAME': { content: 'rematch1', policy: 'PROXY' },
+  'PROCESS-PATH': { content: '/usr/bin/wget', policy: 'PROXY' },
+  'PROCESS-PATH-WILDCARD': { content: '/usr/*/wget', policy: 'PROXY' },
+  'PROCESS-PATH-REGEX': { content: '.*bin/wget', policy: 'PROXY' },
+  'PROCESS-NAME': { content: 'curl', policy: 'PROXY' },
+  'PROCESS-NAME-WILDCARD': { content: '*telegram*', policy: 'PROXY' },
+  'PROCESS-NAME-REGEX': { content: 'curl$', policy: 'PROXY' },
+  'UID': { content: '1001', policy: 'DIRECT' },
+  'NETWORK': { content: 'udp', policy: 'DIRECT' },
+  'DSCP': { content: '4', policy: 'DIRECT' },
+  'RULE-SET': { content: 'providername', policy: 'PROXY' },
+  'AND': { content: '((DOMAIN,baidu.com),(NETWORK,UDP))', policy: 'DIRECT' },
+  'OR': { content: '((NETWORK,UDP),(DOMAIN,baidu.com))', policy: 'REJECT' },
+  'NOT': { content: '((DOMAIN,baidu.com))', policy: 'PROXY' },
+  'SUB-RULE': { content: '(NETWORK,tcp)', policy: 'sub-rule' },
+  'MATCH': { content: '', policy: 'PROXY' },
+}
+
 const LOGICAL_TYPES = new Set(['AND', 'OR', 'NOT', 'SUB-RULE'])
 
 let nextId = 1

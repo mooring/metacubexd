@@ -5,6 +5,9 @@ import { IconCheck, IconCopy } from '@tabler/icons-vue'
 import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/clipboard'
 import {
+  EXTEND_RULE_DESCRIPTIONS,
+  EXTEND_RULE_EXAMPLES,
+  EXTEND_RULE_TYPES,
   isExtendRuleComplete,
   parseExtendRule,
   serializeExtendRule,
@@ -114,6 +117,11 @@ const extendTabs = computed<
   },
 ])
 
+// The description's [more] toggle: expands the rule-type
+// reference table (every type with an example and its
+// definition); the toggle reads [less] while it is open.
+const showTypeReference = ref(false)
+
 function sectionText(key: TextSectionKey) {
   return key === 'prepend'
     ? prependText.value
@@ -202,7 +210,15 @@ async function onSave() {
       <div class="flex items-start justify-between gap-2">
         <div class="flex flex-col gap-1">
           <h1 class="text-xl font-semibold">{{ t('extend') }}</h1>
-          <p class="text-sm opacity-60">{{ t('extendDescription') }}</p>
+          <p class="text-sm opacity-60">
+            {{ t('extendDescription') }}
+            <button
+              class="link link-primary ml-1 whitespace-nowrap"
+              @click="showTypeReference = !showTypeReference"
+            >
+              {{ showTypeReference ? t('less') : t('more') }}
+            </button>
+          </p>
         </div>
         <button
           class="btn btn-sm shrink-0"
@@ -211,6 +227,36 @@ async function onSave() {
         >
           {{ t('extendAdvanced') }}
         </button>
+      </div>
+
+      <div
+        v-if="showTypeReference"
+        class="max-h-96 overflow-y-auto rounded-box border border-base-content/10"
+      >
+        <table class="table-pin-rows table table-sm w-full">
+          <thead>
+            <tr>
+              <th>{{ t('type') }}</th>
+              <th>{{ t('extendRuleContent') }}</th>
+              <th>{{ t('policy') }}</th>
+              <th>{{ t('extendRuleExplains') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="rt in EXTEND_RULE_TYPES" :key="rt">
+              <td class="font-mono font-semibold whitespace-nowrap">
+                {{ rt }}
+              </td>
+              <td class="font-mono text-xs break-all">
+                {{ EXTEND_RULE_EXAMPLES[rt]?.content || '—' }}
+              </td>
+              <td class="font-mono text-xs">
+                {{ EXTEND_RULE_EXAMPLES[rt]?.policy }}
+              </td>
+              <td class="text-info">{{ EXTEND_RULE_DESCRIPTIONS[rt] }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <div class="join">

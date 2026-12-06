@@ -47,6 +47,79 @@ const visibleRows = computed(() =>
   filterExtendRules(props.modelValue, query.value),
 )
 
+// The filter applies on keyup: each keystroke updates the query,
+// which re-filters the rows and — through the pagination below —
+// re-pages the page switcher over the filtered set.
+function onSearchKeyup(e: KeyboardEvent) {
+  query.value = (e.target as HTMLInputElement).value
+}
+
+// Client-side pagination over the visible rows (it composes with
+// the search filter: paging applies to the filtered set). Changing
+// the query or the page size restarts at page 1; when rows are
+// deleted the page clamps back into range.
+const PAGE_SIZES = [10, 20, 30, 40, 50]
+const page = ref(1)
+const pageSize = ref(20)
+const jumpText = ref('')
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(visibleRows.value.length / pageSize.value)),
+)
+const pagedRows = computed(() =>
+  visibleRows.value.slice(
+    (page.value - 1) * pageSize.value,
+    page.value * pageSize.value,
+  ),
+)
+const showPagination = computed(
+  () => visibleRows.value.length > (PAGE_SIZES[0] ?? 10),
+)
+// Numbered page buttons, windowed with '…' gaps past 7 pages.
+const pageList = computed<(number | '…')[]>(() => {
+  const total = totalPages.value
+  const cur = page.value
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1)
+  }
+  const pages = [
+    ...new Set(
+      [1, 2, cur - 1, cur, cur + 1, total - 1, total].filter(
+        (p) => p >= 1 && p <= total,
+      ),
+    ),
+  ].sort((a, b) => a - b)
+  const out: (number | '…')[] = []
+  let prev = 0
+  for (const p of pages) {
+    if (prev && p - prev > 1) out.push('…')
+    out.push(p)
+    prev = p
+  }
+  return out
+})
+
+watch(query, () => {
+  page.value = 1
+})
+watch(pageSize, () => {
+  page.value = 1
+})
+watch(totalPages, (tp) => {
+  if (page.value > tp) page.value = tp
+})
+
+function onJump() {
+  const n = Number.parseInt(jumpText.value, 10)
+  if (Number.isFinite(n)) {
+    page.value = Math.min(Math.max(1, n), totalPages.value)
+  }
+  jumpText.value = ''
+}
+
+// A visible row's position in the full list — paging and filtering
+// change the visible index, moves act on the real one.
+const realIndex = (row: ExtendRuleRow) => props.modelValue.indexOf(row)
+
 const draft = ref<ExtendRuleParts>({
   type: 'DOMAIN-SUFFIX',
   content: '',
@@ -127,18 +200,19 @@ function confirmEdit(id: number) {
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center">
       <label class="text-sm font-medium">{{ title }}</label>
       <label
-        class="input input-sm input-bordered flex w-52 items-center gap-1.5"
+        class="input input-sm input-bordered ml-[2em] flex w-52 items-center gap-1.5"
       >
         <IconSearch :size="14" class="shrink-0 opacity-50" />
         <input
-          v-model="query"
+          :value="query"
           class="min-w-0 flex-1 text-xs"
           :placeholder="t('search')"
           :aria-label="t('search')"
           spellcheck="false"
+          @keyup="onSearchKeyup"
         />
         <button
           v-if="searching"
@@ -213,7 +287,7 @@ function confirmEdit(id: number) {
       class="flex flex-col divide-y divide-base-content/10 overflow-hidden rounded-box border border-base-content/10"
     >
       <div
-        v-for="(row, idx) in visibleRows"
+        v-for="row in pagedRows"
         :key="row.id"
         class="flex items-center gap-2 px-2 py-1.5 transition-colors hover:bg-base-content/5"
       >
@@ -292,18 +366,18 @@ function confirmEdit(id: number) {
           <button
             v-if="!searching"
             class="btn btn-xs btn-ghost"
-            :disabled="idx === 0"
+            :disabled="realIndex(row) === 0"
             :title="t('moveUp')"
-            @click="moveRule(idx, -1)"
+            @click="moveRule(realIndex(row), -1)"
           >
             <IconArrowUp :size="14" />
           </button>
           <button
             v-if="!searching"
             class="btn btn-xs btn-ghost"
-            :disabled="idx === modelValue.length - 1"
+            :disabled="realIndex(row) === modelValue.length - 1"
             :title="t('moveDown')"
-            @click="moveRule(idx, 1)"
+            @click="moveRule(realIndex(row), 1)"
           >
             <IconArrowDown :size="14" />
           </button>
@@ -324,6 +398,79 @@ function confirmEdit(id: number) {
           </button>
         </template>
       </div>
+    </div>
+
+    <!-- Pagination (client-side, over the visible rows) -->
+    <div
+      v-if="showPagination"
+      class="flex flex-wrap items-center gap-1.5"
+    >
+      <button
+        class="btn btn-xs"
+        :disabled="page === 1"
+        @click="page = 1"
+      >
+        {{ t('pageFirst') }}
+      </button>
+      <button
+        class="btn btn-xs"
+        :disabled="page === 1"
+        @click="page--"
+      >
+        {{ t('pagePrev') }}
+      </button>
+      <template v-for="(p, i) in pageList" :key="i">
+        <span v-if="p === '…'" class="px-0.5 text-xs opacity-50">…</span>
+        <button
+          v-else
+          class="btn btn-xs"
+          :class="{ 'btn-primary': p === page }"
+          @click="page = p"
+        >
+          {{ p }}
+        </button>
+      </template>
+      <button
+        class="btn btn-xs"
+        :disabled="page === totalPages"
+        @click="page++"
+      >
+        {{ t('pageNext') }}
+      </button>
+      <button
+        class="btn btn-xs"
+        :disabled="page === totalPages"
+        @click="page = totalPages"
+      >
+        {{ t('pageLast') }}
+      </button>
+      <span class="ml-2 flex items-center gap-1.5 text-xs">
+        {{ t('pageJump') }}
+        <input
+          v-model="jumpText"
+          class="input input-xs input-bordered w-14 text-center"
+          inputmode="numeric"
+          :placeholder="String(page)"
+          :aria-label="t('pageJump')"
+          @keyup.enter="onJump"
+          @change="onJump"
+        />
+      </span>
+      <span class="ml-auto flex items-center gap-1.5 text-xs">
+        <span class="opacity-60">
+          {{ visibleRows.length }} · {{ page }}/{{ totalPages }}
+        </span>
+        {{ t('rowsPerPage') }}
+        <select
+          v-model.number="pageSize"
+          class="select select-xs select-bordered"
+          :aria-label="t('rowsPerPage')"
+        >
+          <option v-for="s in PAGE_SIZES" :key="s" :value="s">
+            {{ s }}
+          </option>
+        </select>
+      </span>
     </div>
   </div>
 </template>

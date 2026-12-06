@@ -239,6 +239,7 @@
   "extendLoadFailed": "Failed to load extend",
   "extendRuleContent": "Content",
   "extendRuleOptions": "Options",
+  "extendRuleResolve": "Resolve",
   "extendAddRule": "Add rule",
   "extendNoRules": "No rules yet.",
   "extendInvalidRule": "Some rules are incomplete \u2014 every rule needs a policy, and content unless it is a MATCH rule.",

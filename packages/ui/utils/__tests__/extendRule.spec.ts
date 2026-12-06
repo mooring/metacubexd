@@ -6,6 +6,7 @@ import {
   isExtendRuleComplete,
   parseExtendRule,
   serializeExtendRule,
+  sortExtendRules,
 } from '../extendRule'
 
 describe('utils/extendRule parse', () => {
@@ -137,5 +138,64 @@ describe('utils/extendRule completeness', () => {
     expect(
       isExtendRuleComplete({ type: '', content: '', policy: '', extra: '', raw: '  ' }),
     ).toBe(false)
+  })
+})
+
+describe('utils/extendRule sort', () => {
+  const lines = [
+    'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+    'DOMAIN-SUFFIX,example.com,Proxy',
+    'DOMAIN,api.example.com,DIRECT',
+    'IP-CIDR,192.168.0.0/16,DIRECT',
+  ]
+  const rows = () => lines.map((l) => parseExtendRule(l))
+  const sortedLines = (
+    key: 'type' | 'content' | 'policy' | 'extra',
+    dir: 'asc' | 'desc',
+  ) => sortExtendRules(rows(), key, dir).map((r) => serializeExtendRule(r))
+
+  it('sorts by type, then keeps equal types in their original order', () => {
+    expect(sortedLines('type', 'asc')).toEqual([
+      'DOMAIN,api.example.com,DIRECT',
+      'DOMAIN-SUFFIX,example.com,Proxy',
+      'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+      'IP-CIDR,192.168.0.0/16,DIRECT',
+    ])
+    expect(sortedLines('type', 'desc')[0]).toBe(
+      'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+    )
+  })
+
+  it('sorts by content and by policy, case-insensitively', () => {
+    expect(sortedLines('content', 'asc')[0]).toBe(
+      'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+    )
+    expect(sortedLines('policy', 'asc')).toEqual([
+      'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+      'DOMAIN,api.example.com,DIRECT',
+      'IP-CIDR,192.168.0.0/16,DIRECT',
+      'DOMAIN-SUFFIX,example.com,Proxy',
+    ])
+  })
+
+  it('sorts by extra, grouping the no-resolve rules together', () => {
+    const asc = sortedLines('extra', 'asc')
+    expect(asc[asc.length - 1]).toBe('IP-CIDR,10.0.0.0/8,DIRECT,no-resolve')
+    expect(sortedLines('extra', 'desc')[0]).toBe(
+      'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+    )
+  })
+
+  it('sorts raw rows by their verbatim line and leaves the input untouched', () => {
+    const input = [
+      parseExtendRule('AND,((DOMAIN,a.com),(DOMAIN,b.com)),Proxy'),
+      parseExtendRule('DOMAIN,z.com,DIRECT'),
+    ]
+    const [first] = sortExtendRules(input, 'type', 'asc')
+    if (!first) throw new Error('expected at least one sorted row')
+    expect(serializeExtendRule(first)).toBe(
+      'AND,((DOMAIN,a.com),(DOMAIN,b.com)),Proxy',
+    )
+    expect(input[0]?.raw).toContain('AND,')
   })
 })

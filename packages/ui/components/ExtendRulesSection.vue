@@ -1,6 +1,10 @@
 <!-- packages/ui/components/ExtendRulesSection.vue -->
 <script setup lang="ts">
-import type { ExtendRuleParts, ExtendRuleRow } from '~/utils/extendRule'
+import type {
+  ExtendRuleParts,
+  ExtendRuleRow,
+  ExtendRuleSortKey,
+} from '~/utils/extendRule'
 
 import {
   IconArrowDown,
@@ -17,6 +21,7 @@ import {
   filterExtendRules,
   isExtendRuleComplete,
   nextExtendRuleId,
+  sortExtendRules,
 } from '~/utils/extendRule'
 
 // One extend list (prepend / append / delete) as a Clash
@@ -168,6 +173,32 @@ function commit(rows: ExtendRuleRow[]) {
   emit('update:modelValue', rows)
 }
 
+// Column sort: clicking a column button reorders the WHOLE list
+// by that field (type / content / policy / resolve-extra) — a
+// real reorder, since rule order is match order, persisted on
+// save. Clicking the active column again reverses the direction.
+const sortKey = ref<ExtendRuleSortKey | null>(null)
+const sortDir = ref<'asc' | 'desc'>('asc')
+const sortColumns = computed<{ key: ExtendRuleSortKey; label: string }[]>(
+  () => [
+    { key: 'type', label: t('type') },
+    { key: 'content', label: t('extendRuleContent') },
+    { key: 'policy', label: t('policy') },
+    { key: 'extra', label: t('extendRuleResolve') },
+  ],
+)
+
+function onSort(key: ExtendRuleSortKey) {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  }
+  commit(sortExtendRules(props.modelValue, key, sortDir.value))
+  page.value = 1
+}
+
 function addRule() {
   if (!draftComplete.value) return
   commit([
@@ -286,6 +317,26 @@ function confirmEdit(id: number) {
       <datalist :id="datalistId">
         <option v-for="p in policies" :key="p" :value="p" />
       </datalist>
+    </div>
+
+    <!-- Sort bar: a real reorder of the whole list by one column -->
+    <div
+      v-if="modelValue.length"
+      class="flex flex-wrap items-center gap-1.5 text-xs"
+    >
+      <span class="opacity-60">{{ t('sort') }}</span>
+      <button
+        v-for="col in sortColumns"
+        :key="col.key"
+        class="btn btn-xs"
+        :class="sortKey === col.key ? 'btn-primary' : 'btn-ghost'"
+        @click="onSort(col.key)"
+      >
+        {{ col.label }}
+        <span v-if="sortKey === col.key">
+          {{ sortDir === 'asc' ? '↑' : '↓' }}
+        </span>
+      </button>
     </div>
 
     <!-- Rule rows -->

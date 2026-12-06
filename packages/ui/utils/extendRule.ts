@@ -115,3 +115,37 @@ export function filterExtendRules<
   if (!q) return rows
   return rows.filter((r) => serializeExtendRule(r).toLowerCase().includes(q))
 }
+
+export type ExtendRuleSortKey = 'type' | 'content' | 'policy' | 'extra'
+
+// The value a row sorts by for one column. Raw rows (logical
+// rules, unparseable lines) sort by their verbatim line under
+// every column; MATCH rows carry no content.
+function extendRuleSortValue(row: ExtendRuleRow, key: ExtendRuleSortKey) {
+  if (row.raw != null) return row.raw
+  if (key === 'content' && row.type === 'MATCH') return ''
+  return row[key]
+}
+
+// A stable, case-insensitive alphabetical reorder of the whole
+// list by one column (type / content / policy / extra — the
+// resolve column sorts by the trailing parameters, grouping the
+// no-resolve rules together). Sorting extend rules is a real
+// reorder — rule order is match order — persisted on save, like
+// the up/down buttons; the input array is left untouched.
+export function sortExtendRules(
+  rows: ExtendRuleRow[],
+  key: ExtendRuleSortKey,
+  dir: 'asc' | 'desc',
+): ExtendRuleRow[] {
+  const sign = dir === 'asc' ? 1 : -1
+  return [...rows].sort(
+    (a, b) =>
+      sign *
+      extendRuleSortValue(a, key).localeCompare(
+        extendRuleSortValue(b, key),
+        undefined,
+        { sensitivity: 'base' },
+      ),
+  )
+}

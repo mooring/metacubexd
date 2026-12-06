@@ -423,7 +423,7 @@ function confirmEdit(id: number) {
             </span>
             <span
               v-if="explainExtendRule(row)"
-              class="max-w-[38%] min-w-0 truncate text-xs text-info/75"
+              class="max-w-[38%] min-w-0 truncate text-xs text-primary"
               :title="
                 explainExtendRule(row)
                   ?.map((s) => s.text)
@@ -434,7 +434,7 @@ function confirmEdit(id: number) {
                 v-for="(seg, i) in explainExtendRule(row)"
                 :key="i"
               >
-                <strong v-if="seg.bold" class="font-semibold text-info">
+                <strong v-if="seg.bold" class="font-bold text-primary">
                   {{ seg.text }}
                 </strong>
                 <template v-else>{{ seg.text }}</template>

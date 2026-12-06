@@ -11,7 +11,7 @@ import {
 // style its options, so this mirrors IconMenuSelect's floating
 // menu wiring to render each option as the user asked — the type
 // name bold, then its one-line definition in the highlight
-// (info) color: IP-CIDR - Match IP address range. The closed
+// (primary) color: IP-CIDR - Match IP address range. The closed
 // button shows the selected item the same way.
 const props = defineProps<{
   modelValue: string
@@ -79,7 +79,7 @@ const description = computed(
     >
       <span class="flex min-w-0 items-baseline gap-1.5">
         <strong class="shrink-0 font-semibold">{{ modelValue }}</strong>
-        <span v-if="description" class="truncate text-info">
+        <span v-if="description" class="truncate text-primary">
           - {{ description }}
         </span>
       </span>
@@ -114,7 +114,7 @@ const description = computed(
             <span class="flex min-w-0 items-baseline gap-1.5">
               <strong class="shrink-0 font-semibold">{{ t }}</strong>
               <span
-                class="truncate text-info"
+                class="truncate text-primary"
                 :title="EXTEND_RULE_DESCRIPTIONS[t]"
               >
                 - {{ EXTEND_RULE_DESCRIPTIONS[t] }}

@@ -253,7 +253,7 @@ async function onSave() {
               <td class="font-mono text-xs">
                 {{ EXTEND_RULE_EXAMPLES[rt]?.policy }}
               </td>
-              <td class="text-info">{{ EXTEND_RULE_DESCRIPTIONS[rt] }}</td>
+              <td class="font-medium text-primary">{{ EXTEND_RULE_DESCRIPTIONS[rt] }}</td>
             </tr>
           </tbody>
         </table>

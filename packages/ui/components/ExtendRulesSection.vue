@@ -346,136 +346,160 @@ function confirmEdit(id: number) {
     </p>
     <div
       v-else
-      class="flex flex-col divide-y divide-base-content/10 overflow-hidden rounded-box border border-base-content/10"
+      class="overflow-x-auto rounded-box border border-base-content/10"
     >
-      <div
-        v-for="row in pagedRows"
-        :key="row.id"
-        class="flex items-center gap-2 px-2 py-1.5 transition-colors hover:bg-base-content/5"
-      >
-        <!-- Edit mode -->
-        <template v-if="editingId === row.id">
-          <ExtendRuleTypeSelect
-            v-model="editBuf.type"
-            :options="editTypeOptions"
-            class="min-w-40 flex-1"
-            :label="t('type')"
-          />
-          <input
-            v-model="editBuf.content"
-            class="input input-sm input-bordered min-w-40 flex-1 font-mono text-xs"
-            :disabled="editBuf.type === 'MATCH'"
-            :placeholder="t('extendRuleContent')"
-            :aria-label="t('extendRuleContent')"
-            spellcheck="false"
-            @keyup.enter="confirmEdit(row.id)"
-          />
-          <input
-            v-model="editBuf.policy"
-            class="input input-sm input-bordered w-44 font-mono text-xs"
-            :list="datalistId"
-            :placeholder="t('policy')"
-            :aria-label="t('policy')"
-            spellcheck="false"
-            @keyup.enter="confirmEdit(row.id)"
-          />
-          <input
-            v-model="editBuf.extra"
-            class="input input-sm input-bordered w-32 font-mono text-xs"
-            placeholder="no-resolve"
-            :aria-label="t('extendRuleOptions')"
-            spellcheck="false"
-            @keyup.enter="confirmEdit(row.id)"
-          />
-          <button
-            class="btn btn-xs btn-ghost"
-            :disabled="!editComplete"
-            :title="t('save')"
-            @click="confirmEdit(row.id)"
+      <table class="table table-sm w-full">
+        <thead>
+          <tr>
+            <th>{{ t('type') }}</th>
+            <th>{{ t('extendRuleContent') }}</th>
+            <th>{{ t('policy') }}</th>
+            <th>{{ t('extendRuleOptions') }}</th>
+            <th>{{ t('extendRuleExplains') }}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="row in pagedRows"
+            :key="row.id"
+            class="transition-colors hover:bg-base-content/5"
           >
-            <IconCheck :size="14" />
-          </button>
-          <button
-            class="btn btn-xs btn-ghost"
-            :title="t('cancel')"
-            @click="editingId = null"
-          >
-            <IconX :size="14" />
-          </button>
-        </template>
+            <!-- Edit mode: the whole row becomes the flex edit form -->
+            <td v-if="editingId === row.id" colspan="6">
+              <div class="flex items-center gap-2">
+                <ExtendRuleTypeSelect
+                  v-model="editBuf.type"
+                  :options="editTypeOptions"
+                  class="min-w-40 flex-1"
+                  :label="t('type')"
+                />
+                <input
+                  v-model="editBuf.content"
+                  class="input input-sm input-bordered min-w-40 flex-1 font-mono text-xs"
+                  :disabled="editBuf.type === 'MATCH'"
+                  :placeholder="t('extendRuleContent')"
+                  :aria-label="t('extendRuleContent')"
+                  spellcheck="false"
+                  @keyup.enter="confirmEdit(row.id)"
+                />
+                <input
+                  v-model="editBuf.policy"
+                  class="input input-sm input-bordered w-44 font-mono text-xs"
+                  :list="datalistId"
+                  :placeholder="t('policy')"
+                  :aria-label="t('policy')"
+                  spellcheck="false"
+                  @keyup.enter="confirmEdit(row.id)"
+                />
+                <input
+                  v-model="editBuf.extra"
+                  class="input input-sm input-bordered w-32 font-mono text-xs"
+                  placeholder="no-resolve"
+                  :aria-label="t('extendRuleOptions')"
+                  spellcheck="false"
+                  @keyup.enter="confirmEdit(row.id)"
+                />
+                <button
+                  class="btn btn-xs btn-ghost"
+                  :disabled="!editComplete"
+                  :title="t('save')"
+                  @click="confirmEdit(row.id)"
+                >
+                  <IconCheck :size="14" />
+                </button>
+                <button
+                  class="btn btn-xs btn-ghost"
+                  :title="t('cancel')"
+                  @click="editingId = null"
+                >
+                  <IconX :size="14" />
+                </button>
+              </div>
+            </td>
 
-        <!-- Display mode -->
-        <template v-else>
-          <template v-if="row.raw != null">
-            <span class="flex-1 truncate font-mono text-xs">{{ row.raw }}</span>
-          </template>
-          <template v-else>
-            <span class="badge badge-sm font-mono">{{ row.type }}</span>
-            <span class="flex-1 truncate font-mono text-xs">
-              {{ row.type === 'MATCH' ? '—' : row.content }}
-            </span>
-            <span class="font-mono text-xs">{{ row.policy }}</span>
-            <span
-              v-if="row.extra"
-              class="badge badge-ghost badge-sm font-mono"
-            >
-              {{ row.extra }}
-            </span>
-            <span
-              v-if="explainExtendRule(row)"
-              class="max-w-[38%] min-w-0 truncate text-xs text-primary"
-              :title="
-                explainExtendRule(row)
-                  ?.map((s) => s.text)
-                  .join('')
-              "
-            >
-              <template
-                v-for="(seg, i) in explainExtendRule(row)"
-                :key="i"
+            <!-- Display mode -->
+            <template v-else>
+              <td
+                v-if="row.raw != null"
+                colspan="5"
+                class="font-mono text-xs break-all"
               >
-                <strong v-if="seg.bold" class="font-bold text-primary">
-                  {{ seg.text }}
-                </strong>
-                <template v-else>{{ seg.text }}</template>
+                {{ row.raw }}
+              </td>
+              <template v-else>
+                <td class="font-mono text-xs font-semibold whitespace-nowrap">
+                  {{ row.type }}
+                </td>
+                <td class="font-mono text-xs break-all">
+                  {{ row.type === 'MATCH' ? '—' : row.content }}
+                </td>
+                <td class="font-mono text-xs whitespace-nowrap">
+                  {{ row.policy }}
+                </td>
+                <td>
+                  <span
+                    v-if="row.extra"
+                    class="badge badge-ghost badge-sm font-mono"
+                  >
+                    {{ row.extra }}
+                  </span>
+                </td>
+                <td class="text-xs text-primary">
+                  <template v-if="explainExtendRule(row)">
+                    <template
+                      v-for="(seg, i) in explainExtendRule(row)"
+                      :key="i"
+                    >
+                      <strong v-if="seg.bold" class="font-bold text-primary">
+                        {{ seg.text }}
+                      </strong>
+                      <template v-else>{{ seg.text }}</template>
+                    </template>
+                  </template>
+                </td>
               </template>
-            </span>
-          </template>
-          <button
-            v-if="!searching"
-            class="btn btn-xs btn-ghost"
-            :disabled="realIndex(row) === 0"
-            :title="t('moveUp')"
-            @click="moveRule(realIndex(row), -1)"
-          >
-            <IconArrowUp :size="14" />
-          </button>
-          <button
-            v-if="!searching"
-            class="btn btn-xs btn-ghost"
-            :disabled="realIndex(row) === modelValue.length - 1"
-            :title="t('moveDown')"
-            @click="moveRule(realIndex(row), 1)"
-          >
-            <IconArrowDown :size="14" />
-          </button>
-          <button
-            v-if="row.raw == null"
-            class="btn btn-xs btn-ghost"
-            :title="t('edit')"
-            @click="startEdit(row)"
-          >
-            <IconPencil :size="14" />
-          </button>
-          <button
-            class="btn btn-xs btn-ghost text-error"
-            :title="t('delete')"
-            @click="removeRule(row.id)"
-          >
-            <IconTrash :size="14" />
-          </button>
-        </template>
-      </div>
+              <td class="whitespace-nowrap">
+                <div class="flex items-center justify-end gap-1">
+                  <button
+                    v-if="!searching"
+                    class="btn btn-xs btn-ghost"
+                    :disabled="realIndex(row) === 0"
+                    :title="t('moveUp')"
+                    @click="moveRule(realIndex(row), -1)"
+                  >
+                    <IconArrowUp :size="14" />
+                  </button>
+                  <button
+                    v-if="!searching"
+                    class="btn btn-xs btn-ghost"
+                    :disabled="realIndex(row) === modelValue.length - 1"
+                    :title="t('moveDown')"
+                    @click="moveRule(realIndex(row), 1)"
+                  >
+                    <IconArrowDown :size="14" />
+                  </button>
+                  <button
+                    v-if="row.raw == null"
+                    class="btn btn-xs btn-ghost"
+                    :title="t('edit')"
+                    @click="startEdit(row)"
+                  >
+                    <IconPencil :size="14" />
+                  </button>
+                  <button
+                    class="btn btn-xs btn-ghost text-error"
+                    :title="t('delete')"
+                    @click="removeRule(row.id)"
+                  >
+                    <IconTrash :size="14" />
+                  </button>
+                </div>
+              </td>
+            </template>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
     <!-- Pagination (client-side, over the visible rows) -->

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { ExtendRuleRow } from '~/utils/extendRule'
 
+import { IconCheck, IconCopy } from '@tabler/icons-vue'
 import { toast } from 'vue-sonner'
+import { copyText } from '~/utils/clipboard'
 import {
   isExtendRuleComplete,
   parseExtendRule,
@@ -14,7 +16,10 @@ import {
 // profile's list. One global extend applies to all profiles; saving
 // re-applies the active profile so the change is live immediately.
 // Each list is edited structurally — rule type, content, policy —
-// through ExtendRulesSection.
+// through ExtendRulesSection. The Advanced toggle switches all
+// three lists to raw one-rule-per-line textareas (with a floated
+// copy button each) for bulk paste/editing; switching back parses
+// the text into rows again, and Save works from either mode.
 const { t } = useI18n()
 const api = useControlApi()
 const { hasFeature, ready } = useControlInfo()
@@ -38,6 +43,75 @@ const policies = computed(() => {
 const toRows = (rules: string[]) => rules.map((r) => parseExtendRule(r))
 const toRules = (rows: ExtendRuleRow[]) => rows.map((r) => serializeExtendRule(r))
 
+// Advanced (raw text) mode: the texts are derived from the rows on
+// entry and parsed back into rows on exit and on save, so the rows
+// stay the single source of truth.
+type TextSectionKey = 'prepend' | 'append' | 'delete'
+const advanced = ref(false)
+const prependText = ref('')
+const appendText = ref('')
+const deleteText = ref('')
+const copiedKey = ref<TextSectionKey | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+const rowsToText = (rows: ExtendRuleRow[]) =>
+  rows.map((r) => serializeExtendRule(r)).join('\n')
+const textToRows = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .map((line) => parseExtendRule(line))
+
+function syncTextToRows() {
+  prependRows.value = textToRows(prependText.value)
+  appendRows.value = textToRows(appendText.value)
+  deleteRows.value = textToRows(deleteText.value)
+}
+
+function toggleAdvanced() {
+  if (!advanced.value) {
+    prependText.value = rowsToText(prependRows.value)
+    appendText.value = rowsToText(appendRows.value)
+    deleteText.value = rowsToText(deleteRows.value)
+    advanced.value = true
+  } else {
+    syncTextToRows()
+    advanced.value = false
+  }
+}
+
+const textSections = computed<
+  { key: TextSectionKey; title: string; rows: number }[]
+>(() => [
+  { key: 'prepend', title: t('extendPrepend'), rows: 12 },
+  { key: 'append', title: t('extendAppend'), rows: 6 },
+  { key: 'delete', title: t('extendDelete'), rows: 6 },
+])
+
+function sectionText(key: TextSectionKey) {
+  return key === 'prepend'
+    ? prependText.value
+    : key === 'append'
+      ? appendText.value
+      : deleteText.value
+}
+
+function setSectionText(key: TextSectionKey, value: string) {
+  if (key === 'prepend') prependText.value = value
+  else if (key === 'append') appendText.value = value
+  else deleteText.value = value
+}
+
+async function onCopySection(key: TextSectionKey) {
+  if (!(await copyText(sectionText(key)))) return
+  copiedKey.value = key
+  if (copiedTimer) clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => {
+    copiedKey.value = null
+  }, 1500)
+}
+
 onMounted(async () => {
   // Policy options come from the live proxy list; a failure there
   // only empties the suggestions, never blocks the editor.
@@ -57,6 +131,7 @@ onMounted(async () => {
 })
 
 async function onSave() {
+  if (advanced.value) syncTextToRows()
   const all = [...prependRows.value, ...appendRows.value, ...deleteRows.value]
   if (!all.every((r) => isExtendRuleComplete(r))) {
     toast.error(t('extendInvalidRule'))
@@ -73,6 +148,11 @@ async function onSave() {
     prependRows.value = toRows(ext.prepend)
     appendRows.value = toRows(ext.append)
     deleteRows.value = toRows(ext.delete)
+    if (advanced.value) {
+      prependText.value = rowsToText(prependRows.value)
+      appendText.value = rowsToText(appendRows.value)
+      deleteText.value = rowsToText(deleteRows.value)
+    }
     toast.success(t('extendSaved'))
   } catch (e) {
     toast.error(t('extendSaveFailed'), {
@@ -94,31 +174,78 @@ async function onSave() {
     </div>
 
     <template v-else>
-      <div class="flex flex-col gap-1">
-        <h1 class="text-xl font-semibold">{{ t('extend') }}</h1>
-        <p class="text-sm opacity-60">{{ t('extendDescription') }}</p>
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex flex-col gap-1">
+          <h1 class="text-xl font-semibold">{{ t('extend') }}</h1>
+          <p class="text-sm opacity-60">{{ t('extendDescription') }}</p>
+        </div>
+        <button
+          class="btn btn-sm shrink-0"
+          :class="{ 'btn-primary': advanced }"
+          @click="toggleAdvanced"
+        >
+          {{ t('extendAdvanced') }}
+        </button>
       </div>
 
-      <ExtendRulesSection
-        v-model="prependRows"
-        :title="t('extendPrepend')"
-        :policies="policies"
-        datalist-id="extend-prepend-policies"
-      />
+      <template v-if="!advanced">
+        <ExtendRulesSection
+          v-model="prependRows"
+          :title="t('extendPrepend')"
+          :policies="policies"
+          datalist-id="extend-prepend-policies"
+        />
 
-      <ExtendRulesSection
-        v-model="appendRows"
-        :title="t('extendAppend')"
-        :policies="policies"
-        datalist-id="extend-append-policies"
-      />
+        <ExtendRulesSection
+          v-model="appendRows"
+          :title="t('extendAppend')"
+          :policies="policies"
+          datalist-id="extend-append-policies"
+        />
 
-      <ExtendRulesSection
-        v-model="deleteRows"
-        :title="t('extendDelete')"
-        :policies="policies"
-        datalist-id="extend-delete-policies"
-      />
+        <ExtendRulesSection
+          v-model="deleteRows"
+          :title="t('extendDelete')"
+          :policies="policies"
+          datalist-id="extend-delete-policies"
+        />
+      </template>
+
+      <template v-else>
+        <div
+          v-for="sec in textSections"
+          :key="sec.key"
+          class="flex flex-col gap-2"
+        >
+          <label class="text-sm font-medium">{{ sec.title }}</label>
+          <div class="relative">
+            <textarea
+              :value="sectionText(sec.key)"
+              class="textarea textarea-bordered w-full font-mono text-xs"
+              :rows="sec.rows"
+              spellcheck="false"
+              @input="
+                setSectionText(
+                  sec.key,
+                  ($event.target as HTMLTextAreaElement).value,
+                )
+              "
+            />
+            <button
+              class="btn btn-ghost btn-xs absolute top-2 right-2"
+              :title="t('copy')"
+              @click="onCopySection(sec.key)"
+            >
+              <IconCheck
+                v-if="copiedKey === sec.key"
+                :size="14"
+                class="text-success"
+              />
+              <IconCopy v-else :size="14" />
+            </button>
+          </div>
+        </div>
+      </template>
 
       <div>
         <button

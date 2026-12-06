@@ -593,6 +593,8 @@
   "edit": "ویرایش",
   "moveUp": "انتقال به بالا",
   "moveDown": "انتقال به پایین",
+  "moveToFirst": "Move to first",
+  "moveToLast": "Move to last",
   "proxyConfigEditorTitle": "ویرایش پروکسی‌ها و گروه‌ها",
   "proxyConfigEditorHint": "پروکسی‌های محلی و گروه‌های نمایهٔ فعال را ویرایش کنید. تعریف‌های Proxy Provider در ویرایشگر کامل نمایه مدیریت می‌شوند. هنگام ذخیره کل پیکربندی اعتبارسنجی و هسته فقط یک‌بار راه‌اندازی مجدد می‌شود.",
   "proxyConfigSaved": "پیکربندی پروکسی ذخیره شد",

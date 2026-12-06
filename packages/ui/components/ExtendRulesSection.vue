@@ -10,6 +10,8 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconCheck,
+  IconChevronsDown,
+  IconChevronsUp,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -223,6 +225,15 @@ function moveRule(idx: number, delta: number) {
   const removed = next.splice(idx, 1)
   if (!removed.length) return
   next.splice(target, 0, ...removed)
+  commit(next)
+}
+
+function moveRuleToEdge(idx: number, edge: 'first' | 'last') {
+  const next = [...props.modelValue]
+  const removed = next.splice(idx, 1)
+  if (!removed.length) return
+  if (edge === 'first') next.unshift(...removed)
+  else next.push(...removed)
   commit(next)
 }
 
@@ -454,6 +465,15 @@ function confirmEdit(id: number) {
                     v-if="!searching"
                     class="btn btn-xs btn-ghost"
                     :disabled="realIndex(row) === 0"
+                    :title="t('moveToFirst')"
+                    @click="moveRuleToEdge(realIndex(row), 'first')"
+                  >
+                    <IconChevronsUp :size="14" />
+                  </button>
+                  <button
+                    v-if="!searching"
+                    class="btn btn-xs btn-ghost"
+                    :disabled="realIndex(row) === 0"
                     :title="t('moveUp')"
                     @click="moveRule(realIndex(row), -1)"
                   >
@@ -467,6 +487,15 @@ function confirmEdit(id: number) {
                     @click="moveRule(realIndex(row), 1)"
                   >
                     <IconArrowDown :size="14" />
+                  </button>
+                  <button
+                    v-if="!searching"
+                    class="btn btn-xs btn-ghost"
+                    :disabled="realIndex(row) === modelValue.length - 1"
+                    :title="t('moveToLast')"
+                    @click="moveRuleToEdge(realIndex(row), 'last')"
+                  >
+                    <IconChevronsDown :size="14" />
                   </button>
                   <button
                     v-if="row.raw == null"

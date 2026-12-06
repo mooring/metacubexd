@@ -593,6 +593,8 @@
   "edit": "Edit",
   "moveUp": "Move up",
   "moveDown": "Move down",
+  "moveToFirst": "Move to first",
+  "moveToLast": "Move to last",
   "proxyConfigEditorTitle": "Edit proxies and groups",
   "proxyConfigEditorHint": "Edit proxy nodes and groups from the active profile. Proxy Provider definitions remain managed in the full profile editor. Saving validates the complete configuration and restarts the kernel once.",
   "proxyConfigSaved": "Proxy configuration saved",

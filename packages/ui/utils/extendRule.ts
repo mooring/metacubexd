@@ -69,6 +69,49 @@ export const EXTEND_RULE_TYPES = [
   'MATCH',
 ]
 
+// One-line definition per type (from the mihomo docs), shown
+// next to the type name in the type picker — TYPE - definition —
+// and on the selected item.
+export const EXTEND_RULE_DESCRIPTIONS: Record<string, string> = {
+  'DOMAIN': 'Match the full domain name',
+  'DOMAIN-SUFFIX': 'Match domain suffix (the domain and its subdomains)',
+  'DOMAIN-KEYWORD': 'Match if the domain contains the keyword',
+  'DOMAIN-WILDCARD': 'Match domain by wildcard (* and ?)',
+  'DOMAIN-REGEX': 'Match domain by regular expression',
+  'GEOSITE': 'Match domains in a geosite set',
+  'IP-CIDR': 'Match IP address range',
+  'IP-CIDR6': 'Match IPv6 address range',
+  'IP-SUFFIX': 'Match IP suffix range',
+  'IP-ASN': 'Match the ASN of the destination IP',
+  'GEOIP': 'Match the country code of the destination IP',
+  'SRC-GEOIP': 'Match the country code of the source IP',
+  'SRC-IP-ASN': 'Match the ASN of the source IP',
+  'SRC-IP-CIDR': 'Match source IP address range',
+  'SRC-IP-SUFFIX': 'Match source IP suffix range',
+  'DST-PORT': 'Match the destination port or range',
+  'SRC-PORT': 'Match the source port or range',
+  'IN-PORT': 'Match the inbound port',
+  'IN-TYPE': 'Match the inbound type',
+  'IN-USER': 'Match the inbound username',
+  'IN-NAME': 'Match the inbound name',
+  'REMATCH-NAME': 'Match the name set by a rematch outbound',
+  'PROCESS-PATH': 'Match the full process path',
+  'PROCESS-PATH-WILDCARD': 'Match process path by wildcard (* and ?)',
+  'PROCESS-PATH-REGEX': 'Match process path by regular expression',
+  'PROCESS-NAME': 'Match the process name',
+  'PROCESS-NAME-WILDCARD': 'Match process name by wildcard (* and ?)',
+  'PROCESS-NAME-REGEX': 'Match process name by regular expression',
+  'UID': 'Match the Linux user id',
+  'NETWORK': 'Match the protocol (tcp / udp)',
+  'DSCP': 'Match the DSCP tag (tproxy UDP only)',
+  'RULE-SET': 'Match a rule-provider set',
+  'AND': 'Logic: all sub-rules must match',
+  'OR': 'Logic: any sub-rule matches',
+  'NOT': 'Logic: the sub-rule must not match',
+  'SUB-RULE': 'Match into a named sub-rule set',
+  'MATCH': 'Match all remaining traffic',
+}
+
 const LOGICAL_TYPES = new Set(['AND', 'OR', 'NOT', 'SUB-RULE'])
 
 let nextId = 1

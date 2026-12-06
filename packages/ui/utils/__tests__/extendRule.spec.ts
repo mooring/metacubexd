@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   explainExtendRule,
+  EXTEND_RULE_DESCRIPTIONS,
   EXTEND_RULE_TYPES,
   filterExtendRules,
   isExtendRuleComplete,
@@ -322,6 +323,18 @@ describe('utils/extendRule explain', () => {
       'condition must not match → PROXY',
     )
     expect(explain('MATCH,DIRECT')?.text).toBe('all remaining traffic → DIRECT')
+  })
+
+  it('has a picker definition for every type and no extras', () => {
+    for (const t of EXTEND_RULE_TYPES) {
+      expect(EXTEND_RULE_DESCRIPTIONS[t], t).toBeTruthy()
+    }
+    expect(Object.keys(EXTEND_RULE_DESCRIPTIONS)).toHaveLength(
+      EXTEND_RULE_TYPES.length,
+    )
+    expect(EXTEND_RULE_DESCRIPTIONS['IP-CIDR']).toBe('Match IP address range')
+    expect(EXTEND_RULE_DESCRIPTIONS.NETWORK).toContain('tcp / udp')
+    expect(EXTEND_RULE_DESCRIPTIONS.UID).toContain('user id')
   })
 
   it('explains a SUB-RULE with its set name in place of a policy', () => {

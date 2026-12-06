@@ -273,15 +273,11 @@ function confirmEdit(id: number) {
 
     <!-- Add form -->
     <div class="flex flex-wrap items-center gap-2">
-      <select
+      <ExtendRuleTypeSelect
         v-model="draft.type"
-        class="select select-sm select-bordered font-mono text-xs"
-        :aria-label="t('type')"
-      >
-        <option v-for="type in EXTEND_RULE_TYPES" :key="type" :value="type">
-          {{ type }}
-        </option>
-      </select>
+        class="w-full sm:w-80"
+        :label="t('type')"
+      />
       <input
         v-model="draft.content"
         class="input input-sm input-bordered min-w-40 flex-1 font-mono text-xs"
@@ -359,15 +355,12 @@ function confirmEdit(id: number) {
       >
         <!-- Edit mode -->
         <template v-if="editingId === row.id">
-          <select
+          <ExtendRuleTypeSelect
             v-model="editBuf.type"
-            class="select select-sm select-bordered font-mono text-xs"
-            :aria-label="t('type')"
-          >
-            <option v-for="type in editTypeOptions" :key="type" :value="type">
-              {{ type }}
-            </option>
-          </select>
+            :options="editTypeOptions"
+            class="min-w-40 flex-1"
+            :label="t('type')"
+          />
           <input
             v-model="editBuf.content"
             class="input input-sm input-bordered min-w-40 flex-1 font-mono text-xs"

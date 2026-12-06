@@ -159,6 +159,24 @@ export const EXTEND_RULE_EXAMPLES: Record<string, ExtendRuleExample> = {
   'MATCH': { content: '', policy: 'PROXY' },
 }
 
+// Keyword filter for the type picker: a case-insensitive
+// substring match over the type name and its definition, so
+// 'IP' finds IP-CIDR / IP-ASN / IP-CIDR6 / GEOIP / SRC-IP-* …
+// and 'udp' finds NETWORK. An empty keyword returns the list
+// unchanged.
+export function filterExtendRuleTypes(
+  query: string,
+  types: string[] = EXTEND_RULE_TYPES,
+): string[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return types
+  return types.filter(
+    (t) =>
+      t.toLowerCase().includes(q) ||
+      (EXTEND_RULE_DESCRIPTIONS[t] ?? '').toLowerCase().includes(q),
+  )
+}
+
 const LOGICAL_TYPES = new Set(['AND', 'OR', 'NOT', 'SUB-RULE'])
 
 let nextId = 1

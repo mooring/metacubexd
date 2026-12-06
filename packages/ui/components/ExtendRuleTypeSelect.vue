@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/vue'
-import { IconCheck, IconChevronDown } from '@tabler/icons-vue'
+import { IconCheck, IconChevronDown, IconSearch } from '@tabler/icons-vue'
 import { useMenuKeyboard } from '~/composables/useMenuKeyboard'
 import {
   EXTEND_RULE_DESCRIPTIONS,
   EXTEND_RULE_TYPES,
+  filterExtendRuleTypes,
 } from '~/utils/extendRule'
 
 // Type picker for the Extend rule form: a native <select> cannot
@@ -63,6 +64,45 @@ const typeOptions = computed(() => props.options ?? EXTEND_RULE_TYPES)
 const description = computed(
   () => EXTEND_RULE_DESCRIPTIONS[props.modelValue] ?? '',
 )
+
+const { t } = useI18n()
+
+// Keyword filtering: the menu opens with the search input
+// focused, so typing filters the 37 types immediately (name and
+// definition). This watcher is registered after useMenuKeyboard's
+// own open watcher, so the input wins focus over the selected
+// item; closing resets the keyword.
+const query = ref('')
+const searchInput = ref<HTMLInputElement | null>(null)
+const visibleOptions = computed(() =>
+  filterExtendRuleTypes(query.value, typeOptions.value),
+)
+
+watch(isOpen, (open) => {
+  if (open) {
+    void nextTick(() => searchInput.value?.focus())
+  } else {
+    query.value = ''
+  }
+})
+
+function onSearchKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    const first = visibleOptions.value[0]
+    if (first) select(first)
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    // The menu handler's index math assumes focus is on an item;
+    // from the input, Down means the first item and Up the last.
+    e.preventDefault()
+    e.stopPropagation()
+    const items =
+      floating.value?.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    if (!items?.length) return
+    const el = e.key === 'ArrowDown' ? items[0] : items[items.length - 1]
+    el?.focus()
+  }
+}
 </script>
 
 <template>
@@ -98,30 +138,57 @@ const description = computed(
           ref="floating"
           :style="floatingStyles"
           role="menu"
-          class="z-70 max-h-80 w-[26rem] max-w-[92vw] overflow-y-auto rounded-xl border border-base-content/10 bg-base-300/98 p-1.5 shadow-[0_10px_40px_rgb(0_0_0/0.3)] backdrop-blur-[12px]"
+          class="z-70 flex max-h-80 w-[26rem] max-w-[92vw] flex-col rounded-xl border border-base-content/10 bg-base-300/98 shadow-[0_10px_40px_rgb(0_0_0/0.3)] backdrop-blur-[12px]"
           @keydown="onKeydown"
         >
-          <button
-            v-for="t in typeOptions"
-            :key="t"
-            type="button"
-            role="menuitem"
-            :aria-current="t === modelValue"
-            class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm text-base-content transition-colors hover:bg-base-content/8"
-            :class="{ 'bg-primary/15 text-primary': t === modelValue }"
-            @click="select(t)"
-          >
-            <span class="flex min-w-0 items-baseline gap-1.5">
-              <strong class="shrink-0 font-semibold">{{ t }}</strong>
-              <span
-                class="truncate text-primary"
-                :title="EXTEND_RULE_DESCRIPTIONS[t]"
-              >
-                - {{ EXTEND_RULE_DESCRIPTIONS[t] }}
+          <div class="p-1.5 pb-0">
+            <label
+              class="flex h-8 w-full items-center gap-2 rounded-lg border border-base-content/15 bg-base-100 px-2.5"
+            >
+              <IconSearch :size="14" class="shrink-0 opacity-50" />
+              <input
+                ref="searchInput"
+                v-model="query"
+                type="text"
+                class="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                :placeholder="t('search')"
+                @keydown="onSearchKeydown"
+              />
+            </label>
+          </div>
+          <div class="overflow-y-auto p-1.5">
+            <button
+              v-for="t in visibleOptions"
+              :key="t"
+              type="button"
+              role="menuitem"
+              :aria-current="t === modelValue"
+              class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm text-base-content transition-colors hover:bg-base-content/8"
+              :class="{ 'bg-primary/15 text-primary': t === modelValue }"
+              @click="select(t)"
+            >
+              <span class="flex min-w-0 items-baseline gap-1.5">
+                <strong class="shrink-0 font-semibold">{{ t }}</strong>
+                <span
+                  class="truncate text-primary"
+                  :title="EXTEND_RULE_DESCRIPTIONS[t]"
+                >
+                  - {{ EXTEND_RULE_DESCRIPTIONS[t] }}
+                </span>
               </span>
-            </span>
-            <IconCheck v-if="t === modelValue" :size="16" class="shrink-0" />
-          </button>
+              <IconCheck
+                v-if="t === modelValue"
+                :size="16"
+                class="shrink-0"
+              />
+            </button>
+            <div
+              v-if="!visibleOptions.length"
+              class="px-2.5 py-2 text-sm opacity-50"
+            >
+              {{ t('noData') }}
+            </div>
+          </div>
         </div>
       </Transition>
     </Teleport>

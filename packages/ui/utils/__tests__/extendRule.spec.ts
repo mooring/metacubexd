@@ -7,6 +7,7 @@ import {
   EXTEND_RULE_EXAMPLES,
   EXTEND_RULE_TYPES,
   filterExtendRules,
+  filterExtendRuleTypes,
   isExtendRuleComplete,
   parseExtendRule,
   serializeExtendRule,
@@ -324,6 +325,28 @@ describe('utils/extendRule explain', () => {
       'condition must not match → PROXY',
     )
     expect(explain('MATCH,DIRECT')?.text).toBe('all remaining traffic → DIRECT')
+  })
+
+  it('filters types by keyword over name and definition', () => {
+    expect(filterExtendRuleTypes('')).toEqual(EXTEND_RULE_TYPES)
+    expect(filterExtendRuleTypes('IP')).toEqual([
+      'IP-CIDR',
+      'IP-CIDR6',
+      'IP-SUFFIX',
+      'IP-ASN',
+      'GEOIP',
+      'SRC-GEOIP',
+      'SRC-IP-ASN',
+      'SRC-IP-CIDR',
+      'SRC-IP-SUFFIX',
+    ])
+    expect(filterExtendRuleTypes('udp')).toEqual(['NETWORK', 'DSCP'])
+    expect(filterExtendRuleTypes('process')).toHaveLength(6)
+    expect(filterExtendRuleTypes('zzz')).toEqual([])
+    // A caller-provided list is filtered, not replaced.
+    expect(filterExtendRuleTypes('ip', ['DOMAIN', 'IP-CIDR'])).toEqual([
+      'IP-CIDR',
+    ])
   })
 
   it('has a reference-table example for every type', () => {

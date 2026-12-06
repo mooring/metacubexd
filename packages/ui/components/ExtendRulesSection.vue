@@ -60,7 +60,20 @@ function onSearchKeyup(e: KeyboardEvent) {
 // deleted the page clamps back into range.
 const PAGE_SIZES = [10, 20, 30, 40, 50]
 const page = ref(1)
-const pageSize = ref(20)
+// The page size is a persisted browser preference (config store,
+// localStorage) shared by all three sections, so a page refresh
+// restores the selected count. A stored value outside the offered
+// sizes (e.g. hand-edited) falls back to 20.
+const configStore = useConfigStore()
+const pageSize = computed({
+  get: () =>
+    PAGE_SIZES.includes(configStore.extendRulesPageSize)
+      ? configStore.extendRulesPageSize
+      : 20,
+  set: (v: number) => {
+    configStore.extendRulesPageSize = v
+  },
+})
 const jumpText = ref('')
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(visibleRows.value.length / pageSize.value)),

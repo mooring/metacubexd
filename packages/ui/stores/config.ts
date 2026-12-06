@@ -220,6 +220,11 @@ export const useConfigStore = defineStore('config', () => {
     false,
   )
 
+  // Extend: rows per page of the rule-list pagination on the Extend
+  // page — one shared preference for the prepend/append/delete
+  // lists, restored after a reload.
+  const extendRulesPageSize = useLocalStorage('extendRulesPageSize', 20)
+
   // Rules: sort order + quick-filter selections (persisted across reloads).
   // Sort is a standalone preference; the filters reset together via
   // resetRulesFilters. Empty type/policy arrays + 'all' status = no constraint.
@@ -348,6 +353,7 @@ export const useConfigStore = defineStore('config', () => {
     proxyFilterOptions.value = []
     proxyGroupFilterOptions.value = {}
     enableProxiesAlphabetIndex.value = false
+    extendRulesPageSize.value = 20
   }
 
   const resetXdConfig = () => {
@@ -429,6 +435,7 @@ export const useConfigStore = defineStore('config', () => {
     proxyFilterOptions,
     proxyGroupFilterOptions,
     enableProxiesAlphabetIndex,
+    extendRulesPageSize,
     // Rules
     rulesOrderingType,
     rulesTypeFilter,

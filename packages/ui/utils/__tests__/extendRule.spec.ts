@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  filterExtendRules,
   isExtendRuleComplete,
   parseExtendRule,
   serializeExtendRule,
@@ -93,6 +94,29 @@ describe('utils/extendRule serialize + round-trip', () => {
     ]) {
       expect(serializeExtendRule(parseExtendRule(line))).toBe(line)
     }
+  })
+})
+
+describe('utils/extendRule filter', () => {
+  const rows = [
+    'DOMAIN-SUFFIX,example.com,DIRECT',
+    'IP-CIDR,192.168.0.0/24,DIRECT,no-resolve',
+    'DOMAIN-KEYWORD,github,Proxies',
+    'MATCH,REJECT',
+  ].map((l) => parseExtendRule(l))
+
+  it('returns all rows for an empty query', () => {
+    expect(filterExtendRules(rows, '')).toHaveLength(4)
+    expect(filterExtendRules(rows, '  ')).toHaveLength(4)
+  })
+
+  it('matches type, content, policy and options case-insensitively', () => {
+    expect(filterExtendRules(rows, 'domain')).toHaveLength(2)
+    expect(filterExtendRules(rows, 'EXAMPLE')).toHaveLength(1)
+    expect(filterExtendRules(rows, 'proxies')).toHaveLength(1)
+    expect(filterExtendRules(rows, 'no-resolve')).toHaveLength(1)
+    expect(filterExtendRules(rows, 'match')).toHaveLength(1)
+    expect(filterExtendRules(rows, 'zzz')).toHaveLength(0)
   })
 })
 

@@ -8,11 +8,13 @@ import {
   IconCheck,
   IconPencil,
   IconPlus,
+  IconSearch,
   IconTrash,
   IconX,
 } from '@tabler/icons-vue'
 import {
   EXTEND_RULE_TYPES,
+  filterExtendRules,
   isExtendRuleComplete,
   nextExtendRuleId,
 } from '~/utils/extendRule'
@@ -34,6 +36,16 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+// Search over the already-set rules of this section. Display-only:
+// the underlying list (and its order) is untouched, and reordering
+// is hidden while a search is active because the visible indices
+// no longer map to the real ones.
+const query = ref('')
+const searching = computed(() => query.value.trim() !== '')
+const visibleRows = computed(() =>
+  filterExtendRules(props.modelValue, query.value),
+)
 
 const draft = ref<ExtendRuleParts>({
   type: 'DOMAIN-SUFFIX',
@@ -115,7 +127,29 @@ function confirmEdit(id: number) {
 
 <template>
   <div class="flex flex-col gap-2">
-    <label class="text-sm font-medium">{{ title }}</label>
+    <div class="flex items-center justify-between gap-2">
+      <label class="text-sm font-medium">{{ title }}</label>
+      <label
+        class="input input-sm input-bordered flex w-52 items-center gap-1.5"
+      >
+        <IconSearch :size="14" class="shrink-0 opacity-50" />
+        <input
+          v-model="query"
+          class="min-w-0 flex-1 text-xs"
+          :placeholder="t('search')"
+          :aria-label="t('search')"
+          spellcheck="false"
+        />
+        <button
+          v-if="searching"
+          class="shrink-0 opacity-50 hover:opacity-100"
+          :title="t('cancel')"
+          @click="query = ''"
+        >
+          <IconX :size="14" />
+        </button>
+      </label>
+    </div>
 
     <!-- Add form -->
     <div class="flex flex-wrap items-center gap-2">
@@ -171,14 +205,17 @@ function confirmEdit(id: number) {
     <p v-if="!modelValue.length" class="text-xs opacity-50">
       {{ t('extendNoRules') }}
     </p>
+    <p v-else-if="!visibleRows.length" class="text-xs opacity-50">
+      {{ t('noMatchingRules') }}
+    </p>
     <div
       v-else
-      class="flex flex-col divide-y divide-base-content/10 rounded-box border border-base-content/10"
+      class="flex flex-col divide-y divide-base-content/10 overflow-hidden rounded-box border border-base-content/10"
     >
       <div
-        v-for="(row, idx) in modelValue"
+        v-for="(row, idx) in visibleRows"
         :key="row.id"
-        class="flex items-center gap-2 px-2 py-1.5"
+        class="flex items-center gap-2 px-2 py-1.5 transition-colors hover:bg-base-content/5"
       >
         <!-- Edit mode -->
         <template v-if="editingId === row.id">
@@ -253,6 +290,7 @@ function confirmEdit(id: number) {
             </span>
           </template>
           <button
+            v-if="!searching"
             class="btn btn-xs btn-ghost"
             :disabled="idx === 0"
             :title="t('moveUp')"
@@ -261,6 +299,7 @@ function confirmEdit(id: number) {
             <IconArrowUp :size="14" />
           </button>
           <button
+            v-if="!searching"
             class="btn btn-xs btn-ghost"
             :disabled="idx === modelValue.length - 1"
             :title="t('moveDown')"

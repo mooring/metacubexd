@@ -102,3 +102,16 @@ export function isExtendRuleComplete(
   if (!row.type.trim() || !row.policy.trim()) return false
   return row.type.toUpperCase() === 'MATCH' || row.content.trim() !== ''
 }
+
+// Display-only search over a section's rows: a case-insensitive
+// substring match over the serialized rule line, so one query can
+// hit the type, content, policy or options alike. The list itself
+// is never mutated — the editor disables reordering while a search
+// is active, because visible indices no longer map to real ones.
+export function filterExtendRules<
+  T extends ExtendRuleParts & { raw: string | null },
+>(rows: T[], query: string): T[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return rows
+  return rows.filter((r) => serializeExtendRule(r).toLowerCase().includes(q))
+}

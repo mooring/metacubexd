@@ -5,9 +5,13 @@
 // TYPE,CONTENT,POLICY[,extra...] — MATCH carries no content
 // (MATCH,POLICY), and `extra` keeps trailing parameters such as
 // `no-resolve` verbatim. Logical rules (AND/OR/NOT/SUB-RULE) embed
-// nested rule lists with commas of their own, so they — and any
-// line that does not fit the shape — are kept raw: displayed,
-// movable and deletable, but never restructured by the editor.
+// nested rule lists with commas of their own; they are split on
+// top-level commas only (parenthesis-aware), so a well-formed
+// logic rule is structured like any other, with the parenthesized
+// payload as its content. A line that does not fit the shape —
+// including a logic rule with unbalanced parentheses — is kept
+// raw: displayed, movable and deletable, but never restructured
+// by the editor.
 
 export interface ExtendRuleParts {
   type: string
@@ -23,30 +27,45 @@ export interface ExtendRuleRow extends ExtendRuleParts {
   raw: string | null
 }
 
+// The full mihomo rule-type set (per the mihomo docs), in the
+// docs' order: domain, IP, port, inbound, process, misc, logic.
 export const EXTEND_RULE_TYPES = [
   'DOMAIN',
   'DOMAIN-SUFFIX',
   'DOMAIN-KEYWORD',
+  'DOMAIN-WILDCARD',
   'DOMAIN-REGEX',
   'GEOSITE',
-  'GEOIP',
   'IP-CIDR',
   'IP-CIDR6',
+  'IP-SUFFIX',
   'IP-ASN',
-  'SRC-IP-CIDR',
-  'SRC-IP-ASN',
+  'GEOIP',
   'SRC-GEOIP',
+  'SRC-IP-ASN',
+  'SRC-IP-CIDR',
+  'SRC-IP-SUFFIX',
   'DST-PORT',
   'SRC-PORT',
   'IN-PORT',
-  'IN-NAME',
   'IN-TYPE',
-  'PROCESS-NAME',
+  'IN-USER',
+  'IN-NAME',
+  'REMATCH-NAME',
   'PROCESS-PATH',
-  'PROCESS-NAME-REGEX',
+  'PROCESS-PATH-WILDCARD',
   'PROCESS-PATH-REGEX',
+  'PROCESS-NAME',
+  'PROCESS-NAME-WILDCARD',
+  'PROCESS-NAME-REGEX',
+  'UID',
   'NETWORK',
+  'DSCP',
   'RULE-SET',
+  'AND',
+  'OR',
+  'NOT',
+  'SUB-RULE',
   'MATCH',
 ]
 
@@ -55,12 +74,53 @@ const LOGICAL_TYPES = new Set(['AND', 'OR', 'NOT', 'SUB-RULE'])
 let nextId = 1
 export const nextExtendRuleId = () => nextId++
 
+// Split a rule line on commas at parenthesis depth 0 — logical
+// rule payloads ((...),(...)) carry commas of their own. Returns
+// null when the parentheses are unbalanced.
+function splitTopLevel(line: string): string[] | null {
+  const segs: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of line) {
+    if (ch === '(') depth++
+    else if (ch === ')') {
+      depth--
+      if (depth < 0) return null
+    }
+    if (ch === ',' && depth === 0) {
+      segs.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  if (depth !== 0) return null
+  segs.push(cur.trim())
+  return segs
+}
+
 export function parseExtendRule(line: string): ExtendRuleRow {
   const id = nextExtendRuleId()
   const raw = { id, type: '', content: '', policy: '', extra: '', raw: line }
   const parts = line.split(',').map((s) => s.trim())
   const type = (parts[0] ?? '').toUpperCase()
-  if (!type || LOGICAL_TYPES.has(type)) return raw
+  if (!type) return raw
+  if (LOGICAL_TYPES.has(type)) {
+    // TYPE,(payload),POLICY[,extra] — the payload must be a
+    // parenthesized expression; anything else stays raw.
+    const segs = splitTopLevel(line)
+    if (!segs || segs.length < 3 || !(segs[1] ?? '').startsWith('(')) {
+      return raw
+    }
+    return {
+      id,
+      type,
+      content: segs[1] ?? '',
+      policy: segs[2] ?? '',
+      extra: segs.slice(3).join(','),
+      raw: null,
+    }
+  }
   if (type === 'MATCH') {
     if (parts.length < 2) return raw
     return {
@@ -116,10 +176,96 @@ export function filterExtendRules<
   return rows.filter((r) => serializeExtendRule(r).toLowerCase().includes(q))
 }
 
+export interface ExtendRuleExplanationSegment {
+  text: string
+  bold?: boolean
+}
+
+// How each type's content reads in an explanation, e.g. IP-CIDR's
+// content is a range the destination IP must fall in.
+const EXPLAIN_SUBJECTS: Record<string, string> = {
+  'DOMAIN': 'exact domain',
+  'DOMAIN-SUFFIX': 'domain suffix',
+  'DOMAIN-KEYWORD': 'domain contains',
+  'DOMAIN-WILDCARD': 'domain wildcard',
+  'DOMAIN-REGEX': 'domain regex',
+  'GEOSITE': 'geosite set',
+  'IP-CIDR': 'destination IP in',
+  'IP-CIDR6': 'destination IP in',
+  'IP-SUFFIX': 'destination IP suffix',
+  'IP-ASN': 'destination ASN',
+  'GEOIP': 'destination IP country',
+  'SRC-GEOIP': 'source IP country',
+  'SRC-IP-ASN': 'source ASN',
+  'SRC-IP-CIDR': 'source IP in',
+  'SRC-IP-SUFFIX': 'source IP suffix',
+  'DST-PORT': 'destination port',
+  'SRC-PORT': 'source port',
+  'IN-PORT': 'inbound port',
+  'IN-TYPE': 'inbound type',
+  'IN-USER': 'inbound user',
+  'IN-NAME': 'inbound name',
+  'REMATCH-NAME': 'rematch name',
+  'PROCESS-PATH': 'process path',
+  'PROCESS-PATH-WILDCARD': 'process path wildcard',
+  'PROCESS-PATH-REGEX': 'process path regex',
+  'PROCESS-NAME': 'process name',
+  'PROCESS-NAME-WILDCARD': 'process name wildcard',
+  'PROCESS-NAME-REGEX': 'process name regex',
+  'UID': 'linux user id',
+  'NETWORK': 'protocol',
+  'DSCP': 'DSCP tag',
+  'RULE-SET': 'rule set',
+}
+
+// A short human-readable explanation of a structured row, as
+// segments — the matched value, the policy and the options render
+// bold inside the (differently colored) explanation in the row.
+// Raw rows get no explanation: they could not be decomposed.
+// English only, like the rule syntax itself.
+export function explainExtendRule(
+  row: ExtendRuleParts & { raw: string | null },
+): ExtendRuleExplanationSegment[] | null {
+  if (row.raw != null) return null
+  const type = row.type.toUpperCase()
+  const segs: ExtendRuleExplanationSegment[] = []
+  const push = (text: string, bold = false) => {
+    segs.push({ text, bold })
+  }
+  const pushExtra = () => {
+    if (row.extra.trim()) {
+      push(' · ')
+      push(row.extra.trim(), true)
+    }
+  }
+  if (type === 'SUB-RULE') {
+    // The policy field of a SUB-RULE is the sub-rule set's name,
+    // not an outbound, so it is explained in place.
+    push('when ')
+    push(row.content, true)
+    push(' → sub-rules ')
+    push(row.policy, true)
+    pushExtra()
+    return segs
+  }
+  if (type === 'MATCH') push('all remaining traffic')
+  else if (type === 'AND') push('all conditions must match')
+  else if (type === 'OR') push('any condition matches')
+  else if (type === 'NOT') push('condition must not match')
+  else {
+    push(`${EXPLAIN_SUBJECTS[type] ?? type.toLowerCase()} `)
+    push(row.content, true)
+  }
+  push(' → ')
+  push(row.policy, true)
+  pushExtra()
+  return segs
+}
+
 export type ExtendRuleSortKey = 'type' | 'content' | 'policy' | 'extra'
 
-// The value a row sorts by for one column. Raw rows (logical
-// rules, unparseable lines) sort by their verbatim line under
+// The value a row sorts by for one column. Raw rows (lines the
+// editor could not decompose) sort by their verbatim line under
 // every column; MATCH rows carry no content.
 function extendRuleSortValue(row: ExtendRuleRow, key: ExtendRuleSortKey) {
   if (row.raw != null) return row.raw

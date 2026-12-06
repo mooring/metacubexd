@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  explainExtendRule,
+  EXTEND_RULE_TYPES,
   filterExtendRules,
   isExtendRuleComplete,
   parseExtendRule,
@@ -41,10 +43,14 @@ describe('utils/extendRule parse', () => {
     })
   })
 
-  it('keeps logical rules raw', () => {
-    const line = 'AND,((DOMAIN,a.com),(NETWORK,udp)),DIRECT'
-    const row = parseExtendRule(line)
-    expect(row.raw).toBe(line)
+  it('parses well-formed logical rules into parts', () => {
+    const row = parseExtendRule('AND,((DOMAIN,a.com),(NETWORK,udp)),DIRECT')
+    expect(row.raw).toBeNull()
+    expect(row).toMatchObject({
+      type: 'AND',
+      content: '((DOMAIN,a.com),(NETWORK,udp))',
+      policy: 'DIRECT',
+    })
   })
 
   it('keeps malformed lines raw', () => {
@@ -188,14 +194,145 @@ describe('utils/extendRule sort', () => {
 
   it('sorts raw rows by their verbatim line and leaves the input untouched', () => {
     const input = [
-      parseExtendRule('AND,((DOMAIN,a.com),(DOMAIN,b.com)),Proxy'),
+      parseExtendRule('AND,((DOMAIN,a.com),(DOMAIN,b.com),Proxy'),
       parseExtendRule('DOMAIN,z.com,DIRECT'),
     ]
     const [first] = sortExtendRules(input, 'type', 'asc')
     if (!first) throw new Error('expected at least one sorted row')
     expect(serializeExtendRule(first)).toBe(
-      'AND,((DOMAIN,a.com),(DOMAIN,b.com)),Proxy',
+      'AND,((DOMAIN,a.com),(DOMAIN,b.com),Proxy',
     )
     expect(input[0]?.raw).toContain('AND,')
+  })
+})
+
+describe('utils/extendRule logic types', () => {
+  it('offers the full mihomo type set, logic types included', () => {
+    expect(EXTEND_RULE_TYPES).toHaveLength(37)
+    for (const t of [
+      'DOMAIN-WILDCARD',
+      'IP-SUFFIX',
+      'SRC-IP-SUFFIX',
+      'IN-USER',
+      'REMATCH-NAME',
+      'PROCESS-PATH-WILDCARD',
+      'PROCESS-NAME-WILDCARD',
+      'UID',
+      'DSCP',
+      'AND',
+      'OR',
+      'NOT',
+      'SUB-RULE',
+    ]) {
+      expect(EXTEND_RULE_TYPES).toContain(t)
+    }
+  })
+
+  it('parses AND/OR/NOT/SUB-RULE into type, payload and policy', () => {
+    const and = parseExtendRule('AND,((DOMAIN,baidu.com),(NETWORK,UDP)),DIRECT')
+    expect(and.raw).toBeNull()
+    expect(and).toMatchObject({
+      type: 'AND',
+      content: '((DOMAIN,baidu.com),(NETWORK,UDP))',
+      policy: 'DIRECT',
+      extra: '',
+    })
+    expect(serializeExtendRule(and)).toBe(
+      'AND,((DOMAIN,baidu.com),(NETWORK,UDP)),DIRECT',
+    )
+
+    const or = parseExtendRule('OR,((NETWORK,UDP),(DOMAIN,baidu.com)),REJECT')
+    expect(or.raw).toBeNull()
+    expect(serializeExtendRule(or)).toBe(
+      'OR,((NETWORK,UDP),(DOMAIN,baidu.com)),REJECT',
+    )
+
+    const not = parseExtendRule('NOT,((DOMAIN,baidu.com)),PROXY')
+    expect(not.raw).toBeNull()
+    expect(not).toMatchObject({ content: '((DOMAIN,baidu.com))', policy: 'PROXY' })
+    expect(serializeExtendRule(not)).toBe('NOT,((DOMAIN,baidu.com)),PROXY')
+
+    const sub = parseExtendRule('SUB-RULE,(NETWORK,tcp),sub-rule')
+    expect(sub.raw).toBeNull()
+    expect(sub).toMatchObject({ content: '(NETWORK,tcp)', policy: 'sub-rule' })
+    expect(serializeExtendRule(sub)).toBe('SUB-RULE,(NETWORK,tcp),sub-rule')
+  })
+
+  it('round-trips nested logic payloads and trailing parameters', () => {
+    const line = 'AND,((OR,((DOMAIN,a.com),(DOMAIN,b.com))),(NETWORK,TCP)),PROXY'
+    const row = parseExtendRule(line)
+    expect(row.raw).toBeNull()
+    expect(row.content).toBe('((OR,((DOMAIN,a.com),(DOMAIN,b.com))),(NETWORK,TCP))')
+    expect(serializeExtendRule(row)).toBe(line)
+
+    const withExtra = parseExtendRule('AND,((DOMAIN,a.com),(NETWORK,UDP)),DIRECT,no-resolve')
+    expect(withExtra.raw).toBeNull()
+    expect(withExtra.extra).toBe('no-resolve')
+    expect(serializeExtendRule(withExtra)).toBe(
+      'AND,((DOMAIN,a.com),(NETWORK,UDP)),DIRECT,no-resolve',
+    )
+  })
+
+  it('keeps malformed logic lines raw', () => {
+    expect(parseExtendRule('AND,((DOMAIN,a.com),DIRECT').raw).not.toBeNull()
+    expect(parseExtendRule('AND,DOMAIN,a.com,DIRECT').raw).not.toBeNull()
+    expect(parseExtendRule('OR,((DOMAIN,a.com))').raw).not.toBeNull()
+  })
+
+  it('treats a parsed logic row as a normal structured row elsewhere', () => {
+    const row = parseExtendRule('AND,((DOMAIN,a.com),(NETWORK,UDP)),DIRECT')
+    expect(isExtendRuleComplete(row)).toBe(true)
+    expect(filterExtendRules([row], 'network,udp')).toHaveLength(1)
+  })
+})
+
+describe('utils/extendRule explain', () => {
+  const explain = (line: string) => {
+    const segs = explainExtendRule(parseExtendRule(line))
+    if (!segs) return null
+    return {
+      text: segs.map((s) => s.text).join(''),
+      bold: segs.filter((s) => s.bold).map((s) => s.text),
+    }
+  }
+
+  it('explains a plain rule with its value, policy and options bold', () => {
+    expect(explain('IP-CIDR,192.168.0.0/24,DIRECT,no-resolve')).toEqual({
+      text: 'destination IP in 192.168.0.0/24 → DIRECT · no-resolve',
+      bold: ['192.168.0.0/24', 'DIRECT', 'no-resolve'],
+    })
+    expect(explain('DOMAIN-SUFFIX,gitee.com,🇺🇸美国节点')).toEqual({
+      text: 'domain suffix gitee.com → 🇺🇸美国节点',
+      bold: ['gitee.com', '🇺🇸美国节点'],
+    })
+    expect(explain('NETWORK,udp,DIRECT')?.text).toBe('protocol udp → DIRECT')
+    expect(explain('UID,1001,DIRECT')?.text).toBe(
+      'linux user id 1001 → DIRECT',
+    )
+  })
+
+  it('explains logic rules and MATCH in words', () => {
+    expect(explain('AND,((DOMAIN,a.com),(NETWORK,UDP)),DIRECT')?.text).toBe(
+      'all conditions must match → DIRECT',
+    )
+    expect(explain('OR,((DOMAIN,a.com),(DOMAIN,b.com)),REJECT')?.text).toBe(
+      'any condition matches → REJECT',
+    )
+    expect(explain('NOT,((DOMAIN,a.com)),PROXY')?.text).toBe(
+      'condition must not match → PROXY',
+    )
+    expect(explain('MATCH,DIRECT')?.text).toBe('all remaining traffic → DIRECT')
+  })
+
+  it('explains a SUB-RULE with its set name in place of a policy', () => {
+    expect(explain('SUB-RULE,(NETWORK,tcp),sub-rule')).toEqual({
+      text: 'when (NETWORK,tcp) → sub-rules sub-rule',
+      bold: ['(NETWORK,tcp)', 'sub-rule'],
+    })
+  })
+
+  it('gives no explanation for raw rows', () => {
+    expect(explain('AND,((DOMAIN,a.com),DIRECT')).toBeNull()
+    expect(explain('DOMAIN,only-two')).toBeNull()
   })
 })

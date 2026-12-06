@@ -17,6 +17,7 @@ import {
   IconX,
 } from '@tabler/icons-vue'
 import {
+  explainExtendRule,
   EXTEND_RULE_TYPES,
   filterExtendRules,
   isExtendRuleComplete,
@@ -28,8 +29,9 @@ import {
 // Verge-style structured editor: an add form (type, content,
 // policy, options) plus one row per rule with edit, delete and
 // up/down reorder — rule order is match order, so reordering is a
-// first-class action. Raw rows (logical rules, unparseable lines)
-// display verbatim and can be moved/deleted but not restructured.
+// first-class action. Raw rows (lines the editor could not
+// decompose) display verbatim and can be moved/deleted but not
+// restructured.
 const props = defineProps<{
   title: string
   modelValue: ExtendRuleRow[]
@@ -425,6 +427,25 @@ function confirmEdit(id: number) {
               class="badge badge-ghost badge-sm font-mono"
             >
               {{ row.extra }}
+            </span>
+            <span
+              v-if="explainExtendRule(row)"
+              class="max-w-[38%] min-w-0 truncate text-xs text-info/75"
+              :title="
+                explainExtendRule(row)
+                  ?.map((s) => s.text)
+                  .join('')
+              "
+            >
+              <template
+                v-for="(seg, i) in explainExtendRule(row)"
+                :key="i"
+              >
+                <strong v-if="seg.bold" class="font-semibold text-info">
+                  {{ seg.text }}
+                </strong>
+                <template v-else>{{ seg.text }}</template>
+              </template>
             </span>
           </template>
           <button

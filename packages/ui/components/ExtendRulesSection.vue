@@ -275,7 +275,7 @@ function confirmEdit(id: number) {
     <div class="flex flex-wrap items-center gap-2">
       <ExtendRuleTypeSelect
         v-model="draft.type"
-        class="w-full sm:w-80"
+        class="w-full sm:w-[34rem]"
         :label="t('type')"
       />
       <input

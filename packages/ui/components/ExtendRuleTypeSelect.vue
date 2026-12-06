@@ -118,8 +118,14 @@ function onSearchKeydown(e: KeyboardEvent) {
       @click.stop="isOpen = !isOpen"
     >
       <span class="flex min-w-0 items-baseline gap-1.5">
-        <strong class="shrink-0 font-semibold">{{ modelValue }}</strong>
-        <span v-if="description" class="truncate text-primary">
+        <strong class="shrink-0 font-mono font-semibold">
+          {{ modelValue }}
+        </strong>
+        <span
+          v-if="description"
+          class="truncate text-primary"
+          :title="description"
+        >
           - {{ description }}
         </span>
       </span>
@@ -138,7 +144,7 @@ function onSearchKeydown(e: KeyboardEvent) {
           ref="floating"
           :style="floatingStyles"
           role="menu"
-          class="z-70 flex max-h-80 w-[26rem] max-w-[92vw] flex-col rounded-xl border border-base-content/10 bg-base-300/98 shadow-[0_10px_40px_rgb(0_0_0/0.3)] backdrop-blur-[12px]"
+          class="z-70 flex max-h-80 w-[42rem] max-w-[94vw] flex-col rounded-xl border border-base-content/10 bg-base-300/98 shadow-[0_10px_40px_rgb(0_0_0/0.3)] backdrop-blur-[12px]"
           @keydown="onKeydown"
         >
           <div class="p-1.5 pb-0">
@@ -156,7 +162,7 @@ function onSearchKeydown(e: KeyboardEvent) {
               />
             </label>
           </div>
-          <div class="overflow-y-auto p-1.5">
+          <div class="overflow-x-hidden overflow-y-auto p-1.5">
             <button
               v-for="t in visibleOptions"
               :key="t"
@@ -167,10 +173,14 @@ function onSearchKeydown(e: KeyboardEvent) {
               :class="{ 'bg-primary/15 text-primary': t === modelValue }"
               @click="select(t)"
             >
-              <span class="flex min-w-0 items-baseline gap-1.5">
-                <strong class="shrink-0 font-semibold">{{ t }}</strong>
+              <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <strong
+                  class="min-w-[20em] shrink-0 truncate font-mono text-[13px] font-semibold"
+                >
+                  {{ t }}
+                </strong>
                 <span
-                  class="truncate text-primary"
+                  class="min-w-0 flex-1 truncate text-primary"
                   :title="EXTEND_RULE_DESCRIPTIONS[t]"
                 >
                   - {{ EXTEND_RULE_DESCRIPTIONS[t] }}

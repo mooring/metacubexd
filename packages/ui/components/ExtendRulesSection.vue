@@ -175,10 +175,11 @@ function commit(rows: ExtendRuleRow[]) {
   emit('update:modelValue', rows)
 }
 
-// Column sort: clicking a column button reorders the WHOLE list
-// by that field (type / content / policy / resolve-extra) — a
-// real reorder, since rule order is match order, persisted on
-// save. Clicking the active column again reverses the direction.
+// Column sort: clicking a table column header reorders the
+// WHOLE list by that field (type / content / policy / options,
+// which sorts by the trailing parameters) — a real reorder,
+// since rule order is match order, persisted on save. Clicking
+// the active column again reverses the direction.
 const sortKey = ref<ExtendRuleSortKey | null>(null)
 const sortDir = ref<'asc' | 'desc'>('asc')
 const sortColumns = computed<{ key: ExtendRuleSortKey; label: string }[]>(
@@ -186,7 +187,7 @@ const sortColumns = computed<{ key: ExtendRuleSortKey; label: string }[]>(
     { key: 'type', label: t('type') },
     { key: 'content', label: t('extendRuleContent') },
     { key: 'policy', label: t('policy') },
-    { key: 'extra', label: t('extendRuleResolve') },
+    { key: 'extra', label: t('extendRuleOptions') },
   ],
 )
 
@@ -317,26 +318,6 @@ function confirmEdit(id: number) {
       </datalist>
     </div>
 
-    <!-- Sort bar: a real reorder of the whole list by one column -->
-    <div
-      v-if="modelValue.length"
-      class="flex flex-wrap items-center gap-1.5 text-xs"
-    >
-      <span class="opacity-60">{{ t('sort') }}</span>
-      <button
-        v-for="col in sortColumns"
-        :key="col.key"
-        class="btn btn-xs"
-        :class="sortKey === col.key ? 'btn-primary' : 'btn-ghost'"
-        @click="onSort(col.key)"
-      >
-        {{ col.label }}
-        <span v-if="sortKey === col.key">
-          {{ sortDir === 'asc' ? '↑' : '↓' }}
-        </span>
-      </button>
-    </div>
-
     <!-- Rule rows -->
     <p v-if="!modelValue.length" class="text-xs opacity-50">
       {{ t('extendNoRules') }}
@@ -351,10 +332,18 @@ function confirmEdit(id: number) {
       <table class="table table-sm w-full">
         <thead>
           <tr>
-            <th>{{ t('type') }}</th>
-            <th>{{ t('extendRuleContent') }}</th>
-            <th>{{ t('policy') }}</th>
-            <th>{{ t('extendRuleOptions') }}</th>
+            <th v-for="col in sortColumns" :key="col.key">
+              <button
+                class="cursor-pointer hover:text-primary"
+                :class="{ 'text-primary': sortKey === col.key }"
+                @click="onSort(col.key)"
+              >
+                {{ col.label }}
+                <span v-if="sortKey === col.key">
+                  {{ sortDir === 'asc' ? '↑' : '↓' }}
+                </span>
+              </button>
+            </th>
             <th>{{ t('extendRuleExplains') }}</th>
             <th />
           </tr>

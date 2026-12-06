@@ -89,6 +89,31 @@ const textSections = computed<
   { key: 'delete', title: t('extendDelete'), rows: 6 },
 ])
 
+// The three lists are shown one at a time as tabs. The rows (and
+// the advanced-mode texts) live in this page, so switching tabs
+// never loses edits; only a section's local view state (search,
+// page, a half-typed draft) resets.
+const activeTab = ref<TextSectionKey>('prepend')
+const extendTabs = computed<
+  { key: TextSectionKey; label: string; count: number }[]
+>(() => [
+  {
+    key: 'prepend',
+    label: t('extendTabPrepend'),
+    count: prependRows.value.length,
+  },
+  {
+    key: 'append',
+    label: t('extendTabAppend'),
+    count: appendRows.value.length,
+  },
+  {
+    key: 'delete',
+    label: t('extendTabDelete'),
+    count: deleteRows.value.length,
+  },
+])
+
 function sectionText(key: TextSectionKey) {
   return key === 'prepend'
     ? prependText.value
@@ -188,8 +213,22 @@ async function onSave() {
         </button>
       </div>
 
+      <div class="join">
+        <button
+          v-for="tab in extendTabs"
+          :key="tab.key"
+          class="btn join-item btn-sm"
+          :class="{ 'btn-primary': activeTab === tab.key }"
+          @click="activeTab = tab.key"
+        >
+          {{ tab.label }}
+          <span class="badge badge-xs">{{ tab.count }}</span>
+        </button>
+      </div>
+
       <template v-if="!advanced">
         <ExtendRulesSection
+          v-if="activeTab === 'prepend'"
           v-model="prependRows"
           :title="t('extendPrepend')"
           :policies="policies"
@@ -197,6 +236,7 @@ async function onSave() {
         />
 
         <ExtendRulesSection
+          v-else-if="activeTab === 'append'"
           v-model="appendRows"
           :title="t('extendAppend')"
           :policies="policies"
@@ -204,6 +244,7 @@ async function onSave() {
         />
 
         <ExtendRulesSection
+          v-else
           v-model="deleteRows"
           :title="t('extendDelete')"
           :policies="policies"
@@ -214,6 +255,7 @@ async function onSave() {
       <template v-else>
         <div
           v-for="sec in textSections"
+          v-show="activeTab === sec.key"
           :key="sec.key"
           class="flex flex-col gap-2"
         >

@@ -95,18 +95,21 @@ export function useAppearance() {
     return configStore.enableTwemoji ? `'Twemoji Mozilla', ${stack}` : stack
   })
 
-  // Apply / remove the global font-size increase on <html>. The UI
-  // is rem-based throughout — text, padding, container sizes — so
-  // raising the root font size scales everything together and the
-  // layout stays matched at every step. Each step adds 0.1rem
-  // (+1..+6 = 1.1..1.6rem against the default root); step 0
+  // Apply / remove the global root font size on <html>. The UI is
+  // rem-based throughout — text, padding, container sizes — so the
+  // root size scales everything together and the layout stays
+  // matched at every value. The stored value is tenths of a rem
+  // (7..20 = 0.7..2.0rem); 0, or an out-of-range hand edit,
   // removes the inline size and restores the browser default.
-  function applyFontSizeOffset() {
+  function applyRootFontSize() {
     if (!import.meta.client) return
     const root = document.documentElement
-    const steps = Math.min(Math.max(configStore.fontSizeOffset, 0), 6)
-    if (steps > 0) root.style.fontSize = `${(10 + steps) / 10}rem`
-    else root.style.removeProperty('font-size')
+    const tenths = configStore.rootFontSize
+    if (tenths >= 7 && tenths <= 20) {
+      root.style.fontSize = `${(tenths / 10).toFixed(1)}rem`
+    } else {
+      root.style.removeProperty('font-size')
+    }
   }
 
   // Apply / remove custom theme color overrides on <html>.
@@ -134,7 +137,7 @@ export function useAppearance() {
       applyCustomThemeColors,
       { deep: true, immediate: true },
     )
-    watch(() => configStore.fontSizeOffset, applyFontSizeOffset, {
+    watch(() => configStore.rootFontSize, applyRootFontSize, {
       immediate: true,
     })
   }
@@ -150,6 +153,6 @@ export function useAppearance() {
     setCustomBackground,
     clearCustomBackground,
     applyCustomThemeColors,
-    applyFontSizeOffset,
+    applyRootFontSize,
   }
 }

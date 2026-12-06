@@ -452,7 +452,7 @@
   "unifiedDelay": "Délai unifié",
   "appearance": "Apparence",
   "fontFamily": "Police",
-  "fontSizeIncrease": "Font size increase",
+  "fontSize": "Font size",
   "fontSizeDefault": "Default",
   "backgroundImage": "Arrière-plan",
   "backgroundCustomImage": "Image personnalisée",

@@ -452,7 +452,7 @@
   "unifiedDelay": "통합 지연",
   "appearance": "외관",
   "fontFamily": "글꼴",
-  "fontSizeIncrease": "Font size increase",
+  "fontSize": "Font size",
   "fontSizeDefault": "Default",
   "backgroundImage": "배경",
   "backgroundCustomImage": "사용자 지정 이미지",

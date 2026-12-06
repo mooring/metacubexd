@@ -452,7 +452,7 @@
   "unifiedDelay": "統一遅延",
   "appearance": "外観",
   "fontFamily": "フォント",
-  "fontSizeIncrease": "Font size increase",
+  "fontSize": "Font size",
   "fontSizeDefault": "Default",
   "backgroundImage": "背景",
   "backgroundCustomImage": "カスタム画像",

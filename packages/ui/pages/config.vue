@@ -65,6 +65,10 @@ const fontOptions = [
   { label: 'Noto Sans SC', value: "'Noto Sans SC'" },
 ]
 
+// Root font-size choices in tenths of a rem: 7..20 = 0.7..2.0rem,
+// in 0.1 steps (0 in the store = browser default, no override).
+const fontSizeOptions = Array.from({ length: 14 }, (_, i) => i + 7)
+
 async function onUploadBackground(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
@@ -1151,24 +1155,25 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
                 </select>
               </div>
 
-              <!-- Font Size Increase -->
+              <!-- Font Size -->
               <div
                 class="flex items-center justify-between gap-4 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-content/5"
               >
                 <div class="flex items-center gap-2 text-sm">
-                  <span>{{ t('fontSizeIncrease') }}</span>
+                  <span>{{ t('fontSize') }}</span>
                 </div>
                 <select
-                  v-model.number="configStore.fontSizeOffset"
+                  v-model.number="configStore.rootFontSize"
                   class="select-bordered select select-sm"
                 >
                   <option :value="0">{{ t('fontSizeDefault') }}</option>
-                  <option :value="1">+0.1 rem</option>
-                  <option :value="2">+0.2 rem</option>
-                  <option :value="3">+0.3 rem</option>
-                  <option :value="4">+0.4 rem</option>
-                  <option :value="5">+0.5 rem</option>
-                  <option :value="6">+0.6 rem</option>
+                  <option
+                    v-for="v in fontSizeOptions"
+                    :key="v"
+                    :value="v"
+                  >
+                    {{ (v / 10).toFixed(1) }} rem
+                  </option>
                 </select>
               </div>
 

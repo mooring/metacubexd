@@ -451,6 +451,8 @@
   "unifiedDelay": "تأخیر یکپارچه",
   "appearance": "ظاهر",
   "fontFamily": "فونت",
+  "fontSizeIncrease": "Font size increase",
+  "fontSizeDefault": "Default",
   "backgroundImage": "پس‌زمینه",
   "backgroundCustomImage": "تصویر سفارشی",
   "backgroundImageUrlOption": "URL تصویر",

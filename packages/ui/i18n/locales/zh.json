@@ -451,6 +451,8 @@
   "unifiedDelay": "统一延迟",
   "appearance": "外观",
   "fontFamily": "字体",
+  "fontSizeIncrease": "字体增大",
+  "fontSizeDefault": "默认",
   "backgroundImage": "背景",
   "backgroundCustomImage": "自定义图片",
   "backgroundImageUrlOption": "图片链接",

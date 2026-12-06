@@ -285,6 +285,10 @@ export const useConfigStore = defineStore('config', () => {
   )
   // Appearance: UI font family ('' = default bundled stack)
   const fontFamily = useLocalStorage('fontFamily', '')
+  // Appearance: global font-size increase step (0 = default; each
+  // step adds 0.1rem to the root font size — +1..+6 = 1.1..1.6rem —
+  // scaling the rem-based UI, containers included, on every page)
+  const fontSizeOffset = useLocalStorage('fontSizeOffset', 0)
   // Appearance: advanced custom CSS injected into <head> ('' = none). Lets power
   // users restyle the dashboard arbitrarily; see useCustomCss for application.
   const customCss = useLocalStorage('customCss', '')
@@ -374,6 +378,7 @@ export const useConfigStore = defineStore('config', () => {
     enableCustomThemeColors.value = false
     customThemeColors.value = {}
     fontFamily.value = ''
+    fontSizeOffset.value = 0
     customCss.value = ''
   }
 
@@ -455,6 +460,7 @@ export const useConfigStore = defineStore('config', () => {
     enableCustomThemeColors,
     customThemeColors,
     fontFamily,
+    fontSizeOffset,
     customCss,
     // Computed
     isLatencyTestByHttps,

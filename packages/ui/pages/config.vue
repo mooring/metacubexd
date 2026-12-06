@@ -1151,6 +1151,27 @@ const activeSection = ref<'core' | 'xd' | 'tools'>('core')
                 </select>
               </div>
 
+              <!-- Font Size Increase -->
+              <div
+                class="flex items-center justify-between gap-4 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-content/5"
+              >
+                <div class="flex items-center gap-2 text-sm">
+                  <span>{{ t('fontSizeIncrease') }}</span>
+                </div>
+                <select
+                  v-model.number="configStore.fontSizeOffset"
+                  class="select-bordered select select-sm"
+                >
+                  <option :value="0">{{ t('fontSizeDefault') }}</option>
+                  <option :value="1">+0.1 rem</option>
+                  <option :value="2">+0.2 rem</option>
+                  <option :value="3">+0.3 rem</option>
+                  <option :value="4">+0.4 rem</option>
+                  <option :value="5">+0.5 rem</option>
+                  <option :value="6">+0.6 rem</option>
+                </select>
+              </div>
+
               <!-- Background Type -->
               <div
                 class="flex items-center justify-between gap-4 rounded-lg px-2 py-1.5 transition-colors hover:bg-base-content/5"

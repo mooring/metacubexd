@@ -451,6 +451,8 @@
   "unifiedDelay": "Унифицированная задержка",
   "appearance": "Внешний вид",
   "fontFamily": "Шрифт",
+  "fontSizeIncrease": "Font size increase",
+  "fontSizeDefault": "Default",
   "backgroundImage": "Фон",
   "backgroundCustomImage": "Своё изображение",
   "backgroundImageUrlOption": "URL изображения",

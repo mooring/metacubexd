@@ -456,11 +456,10 @@ function confirmEdit(id: number) {
           @change="onJump"
         />
       </span>
-      <span class="ml-auto flex items-center gap-1.5 text-xs">
-        <span class="opacity-60">
+      <span class="ml-auto flex flex-nowrap items-center gap-1.5 text-xs">
+        <span class="whitespace-nowrap opacity-60">
           {{ visibleRows.length }} · {{ page }}/{{ totalPages }}
         </span>
-        {{ t('rowsPerPage') }}
         <select
           v-model.number="pageSize"
           class="select select-xs select-bordered"

@@ -195,6 +195,38 @@ describe('utils/extendRule sort', () => {
     )
   })
 
+  it('pins MATCH rows to the end under every column and direction', () => {
+    const withMatch = () =>
+      [
+        'DOMAIN-SUFFIX,example.com,Proxy',
+        'MATCH,DIRECT',
+        'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+        'MATCH,REJECT',
+        'DOMAIN,api.example.com,DIRECT',
+      ].map((l) => parseExtendRule(l))
+    const keys = ['type', 'content', 'policy', 'extra'] as const
+    for (const key of keys) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const out = sortExtendRules(withMatch(), key, dir).map((r) =>
+          serializeExtendRule(r),
+        )
+        // Both MATCH rows sit at the end, in their original
+        // relative order, whichever column and direction sorted.
+        expect(out.slice(-2)).toEqual(['MATCH,DIRECT', 'MATCH,REJECT'])
+        expect(out).toHaveLength(5)
+      }
+    }
+    // The non-MATCH rows still sort among themselves.
+    const byType = sortExtendRules(withMatch(), 'type', 'asc').map((r) =>
+      serializeExtendRule(r),
+    )
+    expect(byType.slice(0, 3)).toEqual([
+      'DOMAIN,api.example.com,DIRECT',
+      'DOMAIN-SUFFIX,example.com,Proxy',
+      'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
+    ])
+  })
+
   it('sorts raw rows by their verbatim line and leaves the input untouched', () => {
     const input = [
       parseExtendRule('AND,((DOMAIN,a.com),(DOMAIN,b.com),Proxy'),

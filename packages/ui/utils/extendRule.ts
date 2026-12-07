@@ -387,19 +387,28 @@ function extendRuleSortValue(row: ExtendRuleRow, key: ExtendRuleSortKey) {
 // no-resolve rules together). Sorting extend rules is a real
 // reorder — rule order is match order — persisted on save, like
 // the up/down buttons; the input array is left untouched.
+//
+// MATCH rows are pinned to the end under every column and in
+// both directions: a MATCH matches everything, so letting a sort
+// lift it above other rules would silently shadow them. MATCH
+// rows keep their relative order among themselves.
 export function sortExtendRules(
   rows: ExtendRuleRow[],
   key: ExtendRuleSortKey,
   dir: 'asc' | 'desc',
 ): ExtendRuleRow[] {
   const sign = dir === 'asc' ? 1 : -1
-  return [...rows].sort(
-    (a, b) =>
-      sign *
-      extendRuleSortValue(a, key).localeCompare(
-        extendRuleSortValue(b, key),
-        undefined,
-        { sensitivity: 'base' },
-      ),
-  )
+  const isMatch = (r: ExtendRuleRow) => r.raw == null && r.type === 'MATCH'
+  const sorted = rows
+    .filter((r) => !isMatch(r))
+    .sort(
+      (a, b) =>
+        sign *
+        extendRuleSortValue(a, key).localeCompare(
+          extendRuleSortValue(b, key),
+          undefined,
+          { sensitivity: 'base' },
+        ),
+    )
+  return [...sorted, ...rows.filter(isMatch)]
 }

@@ -57,6 +57,7 @@ export type ControlFeature =
   | 'system-proxy'
   | 'kernel-version'
   | 'geo-assets'
+  | 'geosite-search'
   | 'webdav-backup'
   | 'runtime-config'
   | 'config-sections'
@@ -140,6 +141,52 @@ export interface KernelVersions {
 export interface GeoUpdateResult {
   ok: boolean
   files: string[]
+}
+
+// GET /api/control/geosite/search?domain= + /geosite/domains?name=&page=
+// (capability-gated 'geosite-search'). The agent parses its geosite.dat:
+// search finds every geosite name whose entries match the typed domain,
+// domains pages through all entries sharing one name.
+export interface GeoSiteDomain {
+  type: number
+  typeName: string
+  value: string
+  attributes?: { key: string; boolValue?: boolean; intValue?: number }[]
+  match?: string
+}
+
+export interface GeoSiteSearchMatch {
+  name: string
+  count: number
+  match: string
+  matched: GeoSiteDomain[]
+}
+
+export interface GeoSiteSearchResult {
+  query: string
+  domain: string
+  total: number
+  matches: GeoSiteSearchMatch[]
+}
+
+export interface GeoSiteNameMatch {
+  name: string
+  count: number
+}
+
+export interface GeoSiteNamesResult {
+  query: string
+  total: number
+  names: GeoSiteNameMatch[]
+}
+
+export interface GeoSiteDomainsResult {
+  name: string
+  total: number
+  page: number
+  pageSize: number
+  pages: number
+  domains: GeoSiteDomain[]
 }
 
 // WebDAV backup/restore (capability-gated 'webdav-backup'). Credentials are

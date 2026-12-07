@@ -578,6 +578,13 @@ type Server struct {
 	relMu          sync.Mutex
 	relCache       []string
 	relCachedAt    time.Time
+
+	// Parsed geosite.dat cache for the Extend page's Geo search. The
+	// file is re-parsed only when its size or mtime changes.
+	geoMu     sync.Mutex
+	geoDB     *geoSiteDB
+	geoDBMod  time.Time
+	geoDBSize int64
 }
 
 // kernelState is the dashboard's KernelState shape (types/control.ts):
@@ -2900,7 +2907,7 @@ func (s *Server) handleTunUninstall(w http.ResponseWriter, r *http.Request) {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "autoswitch"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "autoswitch"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -3198,8 +3205,465 @@ func (s *Server) handleSetRootKernel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.rootKernelStatus())
 }
 
+// --- geosite search ---------------------------------------------------------
+
+// The geosite database is a protobuf GeoSiteList: repeated entries,
+// each entry a category/code name (the GEOSITE,<name> value) plus its
+// domains. Domain types follow the v2ray format mihomo consumes:
+// 0 keyword, 1 regex, 2 root domain (the value and its subdomains),
+// 3 full (exact host). The Extend page's Geo dialog searches a typed
+// domain against these entries and pages through all domains that
+// share one matched name.
+type geoSiteAttribute struct {
+	Key       string `json:"key"`
+	BoolValue *bool  `json:"boolValue,omitempty"`
+	IntValue  *int64 `json:"intValue,omitempty"`
+}
+
+type geoSiteDomain struct {
+	Type       int                `json:"type"`
+	TypeName   string             `json:"typeName"`
+	Value      string             `json:"value"`
+	Attributes []geoSiteAttribute `json:"attributes,omitempty"`
+	Match      string             `json:"match,omitempty"`
+}
+
+type geoSiteEntry struct {
+	Name    string
+	Domains []geoSiteDomain
+}
+
+type geoSiteDB struct {
+	Entries []geoSiteEntry
+	ByName  map[string]int
+}
+
+func geoTypeName(t int) string {
+	switch t {
+	case 0:
+		return "keyword"
+	case 1:
+		return "regex"
+	case 2:
+		return "domain"
+	case 3:
+		return "full"
+	default:
+		return "unknown"
+	}
+}
+
+func readProtoVarint(b []byte, i int) (uint64, int, error) {
+	var v uint64
+	var shift uint
+	for {
+		if i >= len(b) {
+			return 0, i, fmt.Errorf("truncated varint")
+		}
+		c := b[i]
+		i++
+		v |= uint64(c&0x7f) << shift
+		if c < 0x80 {
+			return v, i, nil
+		}
+		shift += 7
+		if shift >= 64 {
+			return 0, i, fmt.Errorf("varint too long")
+		}
+	}
+}
+
+// forEachProtoField walks one protobuf message, handing each field to
+// fn as (number, wire type, varint value, length-delimited bytes).
+func forEachProtoField(b []byte, fn func(num, wt int, uv uint64, data []byte) error) error {
+	i := 0
+	for i < len(b) {
+		key, ni, err := readProtoVarint(b, i)
+		if err != nil {
+			return err
+		}
+		i = ni
+		num, wt := int(key>>3), int(key&7)
+		switch wt {
+		case 0:
+			uv, ni, err := readProtoVarint(b, i)
+			if err != nil {
+				return err
+			}
+			i = ni
+			if err := fn(num, wt, uv, nil); err != nil {
+				return err
+			}
+		case 2:
+			ln, ni, err := readProtoVarint(b, i)
+			if err != nil {
+				return err
+			}
+			i = ni
+			if ln > uint64(len(b)-i) {
+				return fmt.Errorf("truncated length-delimited field")
+			}
+			data := b[i : i+int(ln)]
+			i += int(ln)
+			if err := fn(num, wt, 0, data); err != nil {
+				return err
+			}
+		case 1:
+			if len(b)-i < 8 {
+				return fmt.Errorf("truncated fixed64 field")
+			}
+			data := b[i : i+8]
+			i += 8
+			if err := fn(num, wt, 0, data); err != nil {
+				return err
+			}
+		case 5:
+			if len(b)-i < 4 {
+				return fmt.Errorf("truncated fixed32 field")
+			}
+			data := b[i : i+4]
+			i += 4
+			if err := fn(num, wt, 0, data); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unsupported wire type %d", wt)
+		}
+	}
+	return nil
+}
+
+func parseGeoSiteAttribute(b []byte) geoSiteAttribute {
+	var attr geoSiteAttribute
+	_ = forEachProtoField(b, func(num, wt int, uv uint64, data []byte) error {
+		switch {
+		case num == 1 && wt == 2:
+			attr.Key = string(data)
+		case num == 2 && wt == 0:
+			v := uv != 0
+			attr.BoolValue = &v
+		case num == 3 && wt == 0:
+			v := int64(uv)
+			attr.IntValue = &v
+		}
+		return nil
+	})
+	return attr
+}
+
+func parseGeoSiteDomain(b []byte) geoSiteDomain {
+	var d geoSiteDomain
+	_ = forEachProtoField(b, func(num, wt int, uv uint64, data []byte) error {
+		switch {
+		case num == 1 && wt == 0:
+			d.Type = int(uv)
+		case num == 2 && wt == 2:
+			d.Value = string(data)
+		case num == 3 && wt == 2:
+			d.Attributes = append(d.Attributes, parseGeoSiteAttribute(data))
+		}
+		return nil
+	})
+	d.TypeName = geoTypeName(d.Type)
+	return d
+}
+
+func parseGeoSiteList(b []byte) (*geoSiteDB, error) {
+	db := &geoSiteDB{ByName: map[string]int{}}
+	err := forEachProtoField(b, func(num, wt int, uv uint64, data []byte) error {
+		if num != 1 || wt != 2 {
+			return nil
+		}
+		var entry geoSiteEntry
+		_ = forEachProtoField(data, func(fn, fwt int, fuv uint64, fdata []byte) error {
+			switch {
+			case fn == 1 && fwt == 2:
+				entry.Name = string(fdata)
+			case fn == 2 && fwt == 2:
+				entry.Domains = append(entry.Domains, parseGeoSiteDomain(fdata))
+			}
+			return nil
+		})
+		if entry.Name == "" {
+			return nil
+		}
+		if entry.Domains == nil {
+			entry.Domains = []geoSiteDomain{}
+		}
+		db.ByName[strings.ToUpper(entry.Name)] = len(db.Entries)
+		db.Entries = append(db.Entries, entry)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+func (s *Server) loadGeoSiteDB() (*geoSiteDB, error) {
+	path := filepath.Join(s.cfg.DataDir, "geosite.dat")
+	if !fileExists(path) {
+		s.ensureGeodata(false)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("geosite.dat is not available: %v", err)
+	}
+	s.geoMu.Lock()
+	defer s.geoMu.Unlock()
+	if s.geoDB != nil && s.geoDBSize == st.Size() && s.geoDBMod.Equal(st.ModTime()) {
+		return s.geoDB, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	db, err := parseGeoSiteList(b)
+	if err != nil {
+		return nil, fmt.Errorf("parsing geosite.dat: %v", err)
+	}
+	s.geoDB, s.geoDBMod, s.geoDBSize = db, st.ModTime(), st.Size()
+	return db, nil
+}
+
+func normalizeDomainInput(raw string) string {
+	host := strings.TrimSpace(strings.ToLower(raw))
+	if host == "" {
+		return ""
+	}
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	if strings.Contains(host, "/") {
+		host = strings.Split(host, "/")[0]
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	} else if strings.Count(host, ":") == 1 {
+		host = strings.Split(host, ":")[0]
+	}
+	host = strings.TrimPrefix(host, "*.")
+	return strings.Trim(host, ". ")
+}
+
+// matchGeoDomain reports how a geosite domain entry matches the typed
+// host. Lower priority is a stronger match. The final "contains"
+// fallback lets a partially typed value (e.g. "gitee") still find the
+// entries whose stored value contains it.
+func matchGeoDomain(host string, d geoSiteDomain) (priority int, kind string, ok bool) {
+	value := strings.ToLower(d.Value)
+	switch d.Type {
+	case 3: // full: exact host
+		if host == value {
+			return 0, "full", true
+		}
+	case 2: // root domain: the value itself or any subdomain
+		if host == value || strings.HasSuffix(host, "."+value) {
+			return 1, "domain", true
+		}
+	case 1: // regex
+		if matched, err := regexp.MatchString(value, host); err == nil && matched {
+			return 2, "regex", true
+		}
+	case 0: // keyword: substring of the host
+		if strings.Contains(host, value) {
+			return 3, "keyword", true
+		}
+	}
+	// Partial-typing fallback only: the stored value contains the
+	// typed text (e.g. "gitee" finds "gitee.com"). The reverse
+	// direction is NOT a match — "google.com" containing the stored
+	// "le.com" or "o" is coincidence, not containment.
+	if len(host) >= 3 && len(value) > len(host) && strings.Contains(value, host) {
+		return 4, "contains", true
+	}
+	return 0, "", false
+}
+
+type geoSearchMatch struct {
+	Name    string          `json:"name"`
+	Count   int             `json:"count"`
+	Match   string          `json:"match"`
+	Matched []geoSiteDomain `json:"matched"`
+}
+
+func (s *Server) handleGeoSiteSearch(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("domain")
+	host := normalizeDomainInput(raw)
+	if len(host) < 2 {
+		writeJSON(w, http.StatusOK, map[string]any{"query": raw, "domain": host, "total": 0, "matches": []geoSearchMatch{}})
+		return
+	}
+	db, err := s.loadGeoSiteDB()
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	type scored struct {
+		match    geoSearchMatch
+		priority int
+		valueLen int
+	}
+	var found []scored
+	for _, entry := range db.Entries {
+		type hit struct {
+			d        geoSiteDomain
+			priority int
+		}
+		var hits []hit
+		for _, d := range entry.Domains {
+			priority, kind, ok := matchGeoDomain(host, d)
+			if !ok {
+				continue
+			}
+			m := d
+			m.Match = kind
+			hits = append(hits, hit{d: m, priority: priority})
+		}
+		if len(hits) == 0 {
+			continue
+		}
+		// The entry's face is its BEST matches, not the first ones in
+		// file order (GOOGLE's file starts with full subdomains, while
+		// its decisive entry is the google.com root domain).
+		sort.Slice(hits, func(i, j int) bool {
+			if hits[i].priority != hits[j].priority {
+				return hits[i].priority < hits[j].priority
+			}
+			return len(hits[i].d.Value) < len(hits[j].d.Value)
+		})
+		best := hits[0]
+		matched := make([]geoSiteDomain, 0, 3)
+		for _, h := range hits {
+			if len(matched) >= 3 {
+				break
+			}
+			matched = append(matched, h.d)
+		}
+		found = append(found, scored{
+			match:    geoSearchMatch{Name: entry.Name, Count: len(entry.Domains), Match: best.d.Match, Matched: matched},
+			priority: best.priority,
+			valueLen: len(best.d.Value),
+		})
+	}
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].priority != found[j].priority {
+			return found[i].priority < found[j].priority
+		}
+		if found[i].valueLen != found[j].valueLen {
+			return found[i].valueLen < found[j].valueLen
+		}
+		return found[i].match.Name < found[j].match.Name
+	})
+	if len(found) > 50 {
+		found = found[:50]
+	}
+	matches := make([]geoSearchMatch, 0, len(found))
+	for _, f := range found {
+		matches = append(matches, f.match)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"query": raw, "domain": host, "total": len(matches), "matches": matches})
+}
+
+type geoSiteNameMatch struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// handleGeoSiteNames answers the dialog's geoname field: every
+// geosite name containing the typed text (case-insensitive), prefix
+// matches first, then alphabetical, capped at 50 with the full
+// match count reported.
+func (s *Server) handleGeoSiteNames(w http.ResponseWriter, r *http.Request) {
+	q := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("q")))
+	if q == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"query": q, "total": 0, "names": []geoSiteNameMatch{}})
+		return
+	}
+	db, err := s.loadGeoSiteDB()
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	var names []geoSiteNameMatch
+	for _, entry := range db.Entries {
+		if strings.Contains(strings.ToUpper(entry.Name), q) {
+			names = append(names, geoSiteNameMatch{Name: entry.Name, Count: len(entry.Domains)})
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		pi := strings.HasPrefix(strings.ToUpper(names[i].Name), q)
+		pj := strings.HasPrefix(strings.ToUpper(names[j].Name), q)
+		if pi != pj {
+			return pi
+		}
+		return names[i].Name < names[j].Name
+	})
+	total := len(names)
+	if len(names) > 50 {
+		names = names[:50]
+	}
+	if names == nil {
+		names = []geoSiteNameMatch{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"query": q, "total": total, "names": names})
+}
+
+func (s *Server) handleGeoSiteDomains(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("missing geosite name"))
+		return
+	}
+	db, err := s.loadGeoSiteDB()
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	idx, ok := db.ByName[strings.ToUpper(name)]
+	if !ok {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("geosite name %q not found", name))
+		return
+	}
+	entry := db.Entries[idx]
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+	if pageSize < 1 {
+		pageSize = 50
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	total := len(entry.Domains)
+	pages := (total + pageSize - 1) / pageSize
+	if pages < 1 {
+		pages = 1
+	}
+	if page > pages {
+		page = pages
+	}
+	start := (page - 1) * pageSize
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	domains := entry.Domains[start:end]
+	if domains == nil {
+		domains = []geoSiteDomain{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name": entry.Name, "total": total, "page": page, "pageSize": pageSize, "pages": pages, "domains": domains,
+	})
+}
+
 func (s *Server) handleGeoUpdate(w http.ResponseWriter, r *http.Request) {
 	s.ensureGeodata(true)
+	s.geoMu.Lock()
+	s.geoDB = nil
+	s.geoMu.Unlock()
 	files := []string{}
 	for _, name := range geodataFiles {
 		if fileExists(filepath.Join(s.cfg.DataDir, name)) {
@@ -3515,6 +3979,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/control/kernel/root-helper", s.handleSetRootKernel)
 	mux.HandleFunc("GET /api/control/kernel/logs", s.handleKernelLogs)
 	mux.HandleFunc("POST /api/control/geo/update", s.handleGeoUpdate)
+	mux.HandleFunc("GET /api/control/geosite/search", s.handleGeoSiteSearch)
+	mux.HandleFunc("GET /api/control/geosite/names", s.handleGeoSiteNames)
+	mux.HandleFunc("GET /api/control/geosite/domains", s.handleGeoSiteDomains)
 	mux.HandleFunc("GET /api/control/config/runtime", s.handleRuntimeConfig)
 	mux.HandleFunc("GET /api/control/config/section", s.handleGetConfigSection)
 	mux.HandleFunc("PUT /api/control/config/section", s.handleSetConfigSection)

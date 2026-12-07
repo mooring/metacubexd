@@ -259,6 +259,27 @@ describe('composables/useControlApi methods', () => {
     expect(post).toHaveBeenCalledWith('geo/update')
   })
 
+  it('searchGeoSite() GETs geosite/search with the domain as a search param', async () => {
+    await useControlApi().searchGeoSite('www.google.com')
+    expect(get).toHaveBeenCalledWith('geosite/search', {
+      searchParams: { domain: 'www.google.com' },
+    })
+  })
+
+  it('searchGeoSiteNames() GETs geosite/names with the q param', async () => {
+    await useControlApi().searchGeoSiteNames('goo')
+    expect(get).toHaveBeenCalledWith('geosite/names', {
+      searchParams: { q: 'goo' },
+    })
+  })
+
+  it('getGeoSiteDomains() GETs geosite/domains with name/page/pageSize params', async () => {
+    await useControlApi().getGeoSiteDomains('GOOGLE', 2, 50)
+    expect(get).toHaveBeenCalledWith('geosite/domains', {
+      searchParams: { name: 'GOOGLE', page: 2, pageSize: 50 },
+    })
+  })
+
   it('getRuntimeConfig() GETs config/runtime as text (text/yaml, not JSON)', async () => {
     const out = await useControlApi().getRuntimeConfig()
     expect(get).toHaveBeenCalledWith('config/runtime')

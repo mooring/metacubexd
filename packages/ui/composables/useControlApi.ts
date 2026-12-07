@@ -3,6 +3,9 @@ import type {
   AutoSwitchConfig,
   ControlInfo,
   ExtendConfig,
+  GeoSiteDomainsResult,
+  GeoSiteNamesResult,
+  GeoSiteSearchResult,
   GeoUpdateResult,
   KernelState,
   KernelVersions,
@@ -208,6 +211,22 @@ export function useControlApi() {
     // Geo assets (capability-gated 'geo-assets'). POST downloads the geoip/
     // geosite/mmdb databases into the kernel home dir and echoes { ok, files }.
     updateGeoAssets: () => client.post('geo/update').json<GeoUpdateResult>(),
+
+    // Geosite search (capability-gated 'geosite-search'). Search maps a
+    // typed domain to the geosite names containing it; domains pages
+    // through every entry sharing one geosite name.
+    searchGeoSite: (domain: string) =>
+      client
+        .get('geosite/search', { searchParams: { domain } })
+        .json<GeoSiteSearchResult>(),
+    searchGeoSiteNames: (q: string) =>
+      client
+        .get('geosite/names', { searchParams: { q } })
+        .json<GeoSiteNamesResult>(),
+    getGeoSiteDomains: (name: string, page: number, pageSize: number) =>
+      client
+        .get('geosite/domains', { searchParams: { name, page, pageSize } })
+        .json<GeoSiteDomainsResult>(),
 
     // Runtime config viewer (capability-gated 'runtime-config'). GET returns the
     // ACTUAL config file the kernel runs with -f as text/yaml (it carries the

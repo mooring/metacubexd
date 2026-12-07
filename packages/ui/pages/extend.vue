@@ -122,6 +122,9 @@ const extendTabs = computed<
 // definition); the toggle reads [less] while it is open.
 const showTypeReference = ref(false)
 
+// The Geo button (after Advanced) opens the geosite lookup dialog.
+const geoSearchRef = ref<{ open: () => void }>()
+
 function sectionText(key: TextSectionKey) {
   return key === 'prepend'
     ? prependText.value
@@ -220,13 +223,22 @@ async function onSave() {
             </button>
           </p>
         </div>
-        <button
-          class="btn btn-sm shrink-0"
-          :class="{ 'btn-primary': advanced }"
-          @click="toggleAdvanced"
-        >
-          {{ t('extendAdvanced') }}
-        </button>
+        <div class="flex shrink-0 items-center gap-2">
+          <button
+            class="btn btn-sm"
+            :class="{ 'btn-primary': advanced }"
+            @click="toggleAdvanced"
+          >
+            {{ t('extendAdvanced') }}
+          </button>
+          <button
+            v-if="hasFeature('geosite-search')"
+            class="btn btn-sm"
+            @click="geoSearchRef?.open()"
+          >
+            {{ t('extendGeo') }}
+          </button>
+        </div>
       </div>
 
       <div
@@ -346,5 +358,7 @@ async function onSave() {
         </button>
       </div>
     </template>
+
+    <ExtendGeoSearch ref="geoSearchRef" />
   </div>
 </template>

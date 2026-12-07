@@ -206,10 +206,16 @@ function onSort(key: ExtendRuleSortKey) {
 
 function addRule() {
   if (!draftComplete.value) return
+  // New rules are inserted as the FIRST record, not appended:
+  // rule order is match order, so a fresh rule usually wants
+  // priority. The view resets to page 1 (and any active search is
+  // cleared) so the new record is immediately visible.
   commit([
-    ...props.modelValue,
     { id: nextExtendRuleId(), ...draft.value, raw: null },
+    ...props.modelValue,
   ])
+  page.value = 1
+  query.value = ''
   draft.value = { type: draft.value.type, content: '', policy: '', extra: '' }
 }
 

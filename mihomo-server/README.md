@@ -23,7 +23,19 @@ job and it already does it well.
 
 ```
 mxserver/
-  main.go            the whole server (stdlib + gopkg.in/yaml.v3)
+  main.go            entry point only — the implementation is under src/
+  src/               one package per module (stdlib + gopkg.in/yaml.v3):
+    server/            HTTP API, routing, activation orchestration, entry point
+    kernel/            mihomo sidecar supervision (incl. root-helper mode)
+    kernelver/         kernel version list / download / switching
+    profiles/          profile store + subscription import
+    render/            config composition (extend + overrides + autoswitch + defaults)
+    extend/            global extend store (prepend / append / delete)
+    overrides/         global config-overrides store
+    autoswitch/        per-group keyword/protocol auto-switch
+    geosite/           geosite.dat parser + search
+    rootkernel/        root-kernel helper detection + sudoers specification
+    util/              YAML node helpers, JSON/log plumbing
   mxserver-bin       compiled linux/amd64 binary (rebuild: go build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .)
   bin/mihomo         mihomo v1.19.34 linux/amd64 (replace with your arch/version)
   ui/                prebuilt MetaCubeXD (gh-pages build)

@@ -1,0 +1,195 @@
+package kernelver
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Only stable vX.Y.Z tags are offered/accepted: mihomo also publishes
+// prerelease tags that should never be a one-click switch target.
+var StableVersionRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
+
+func SortVersionsDesc(vs []string) {
+	parts := func(v string) [3]int {
+		m := StableVersionRe.FindStringSubmatch(v)
+		var p [3]int
+		for i := 0; i < 3 && m != nil; i++ {
+			p[i], _ = strconv.Atoi(m[i+1])
+		}
+		return p
+	}
+	sort.Slice(vs, func(i, j int) bool {
+		a, b := parts(vs[i]), parts(vs[j])
+		for k := 0; k < 3; k++ {
+			if a[k] != b[k] {
+				return a[k] > b[k]
+			}
+		}
+		return false
+	})
+}
+
+// DetectVersion runs `<bin> -v` and extracts the vX.Y.Z token.
+func DetectVersion(bin string) string {
+	out, err := exec.Command(bin, "-v").Output()
+	if err != nil {
+		return ""
+	}
+	for _, f := range strings.Fields(string(out)) {
+		if StableVersionRe.MatchString(f) {
+			return f
+		}
+	}
+	return ""
+}
+
+func KernelsDir(dataDir string) string {
+	return filepath.Join(dataDir, "kernels")
+}
+
+func ManagedPath(dataDir, version string) string {
+	return filepath.Join(KernelsDir(dataDir), "mihomo-"+version)
+}
+
+func ChoicePath(dataDir string) string {
+	return filepath.Join(dataDir, "kernel.txt")
+}
+
+// remoteVersions lists recent stable mihomo release tags from the
+// GitHub API (the tags endpoint — the releases payload is megabytes
+// of asset metadata), cached for 30 minutes. Any failure yields nil —
+// the version list then shows local kernels only.
+// Source caches the remote release-tag list for 30 minutes.
+type Source struct {
+	mu       sync.Mutex
+	cache    []string
+	cachedAt time.Time
+}
+
+func (s *Source) RemoteVersions() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cache != nil && time.Since(s.cachedAt) < 30*time.Minute {
+		return s.cache
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://api.github.com/repos/MetaCubeX/mihomo/tags?per_page=30", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "mxserver")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var tags []struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&tags); err != nil {
+		return nil
+	}
+	var out []string
+	for _, tag := range tags {
+		if StableVersionRe.MatchString(tag.Name) {
+			out = append(out, tag.Name)
+		}
+	}
+	s.cache = out
+	s.cachedAt = time.Now()
+	return out
+}
+
+// downloadKernel fetches a mihomo release binary (direct from GitHub,
+// with public mirror prefixes as fallbacks — the same reachability
+// problem as the geodata), verifies it reports the requested version,
+// and installs it under the kernels dir.
+func Download(dataDir, version string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return "", fmt.Errorf("kernel download is not supported on windows")
+	}
+	asset := fmt.Sprintf("mihomo-%s-%s-%s.gz", runtime.GOOS, runtime.GOARCH, version)
+	direct := "https://github.com/MetaCubeX/mihomo/releases/download/" + version + "/" + asset
+	urls := []string{
+		direct,
+		"https://ghproxy.net/" + direct,
+		"https://gh-proxy.com/" + direct,
+	}
+	if err := os.MkdirAll(KernelsDir(dataDir), 0o755); err != nil {
+		return "", err
+	}
+	tmp := ManagedPath(dataDir, version) + ".tmp"
+	var lastErr error
+	for _, u := range urls {
+		if err := FetchAsset(u, tmp); err != nil {
+			lastErr = err
+			log.Printf("kernel download %s: %v", u, err)
+			continue
+		}
+		if got := DetectVersion(tmp); got != version {
+			lastErr = fmt.Errorf("downloaded binary reports version %q, want %s", got, version)
+			os.Remove(tmp)
+			continue
+		}
+		final := ManagedPath(dataDir, version)
+		if err := os.Rename(tmp, final); err != nil {
+			return "", err
+		}
+		return final, nil
+	}
+	os.Remove(tmp)
+	return "", fmt.Errorf("download %s: %w", version, lastErr)
+}
+
+func FetchAsset(url, dst string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "mxserver")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %s", resp.Status)
+	}
+	gz, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(f, gz)
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}

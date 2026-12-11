@@ -55,6 +55,69 @@ A modern, beautiful, and fully-featured web dashboard for [Mihomo](https://githu
 
 </details>
 
+## 🛠️ This fork: mxserver + custom features
+
+This is a fork of MetaCubeXD that turns the dashboard into an
+all-in-one server. The custom half lives in
+[`mihomo-server/`](mihomo-server/README.md): **mxserver**, a single Go
+binary that supervises the mihomo kernel as a sidecar, serves this
+dashboard, and adds the management layer mihomo's API doesn't have.
+Everything below is fork-only; upstream releases are merged in
+regularly and the custom pages are always kept.
+
+- **Runs everywhere**: Windows `setup.exe` (per-user install in
+  `%AppData%\mxserver`, optional auto-start LocalSystem service so TUN
+  works), macOS LaunchAgent, Linux systemd/OpenRC.
+- **Profiles page**: store, import (URL or file), switch and refresh
+  subscriptions; activation renders + validates (`mihomo -t`) +
+  hot-reloads with rollback on a bad config.
+- **Control page**: kernel start/stop/restart/rollback/recover,
+  per-platform kernel version download & switching (incl. Windows
+  zip assets), geo-assets update, orphaned-kernel reclaim.
+- **Extend page**: Clash Verge-style structured rule editor —
+  prepend/append/delete tabs applied to every profile, all 37 mihomo
+  rule types with definitions and a reference table, logic rules
+  (AND/OR/NOT/SUB-RULE), search, pagination, column sorting (MATCH
+  pinned last), Advanced raw-text mode, and a GeoSite search dialog
+  (domain/geoname lookup with paginated domain lists).
+- **Global config overrides**: Config-page settings save immediately
+  and apply over every profile at render time, surviving reloads,
+  restarts and subscription refreshes. Includes the TUN section and,
+  on macOS/Linux, a **Run Kernel as Root** mode via one fixed-path
+  helper granted by a single exact sudoers line — mxserver itself
+  stays unprivileged and never holds your password.
+- **Proxies**: UDP and XUDP shown separately everywhere; protocol
+  filters (global + per-group dynamic funnel); keyword +
+  protocol-scoped **auto-switch** that renders the group as a
+  `url-test` over exactly the filtered subset, with a coverage tag;
+  filtered-list actions; table mode with header sorting.
+- **In-place UI updates**: fork UI bundles are published as GitHub
+  Releases (`ui-v*` tags, Actions-built `ui.zip` + `version.json`,
+  sha256-verified). The version badge shows a ping, and one click
+  downloads, verifies and swaps the UI while mxserver keeps running
+  — Windows, macOS and Linux, no repack or reinstall, previous
+  bundle kept for rollback.
+- **Polish**: global font-size setting (0.7–2.0 rem), eight locales,
+  and env-secret handling that always wins over a stale rendered
+  config (`-env` explicit path, env re-read on core restart).
+
+See [`mihomo-server/README.md`](mihomo-server/README.md) for install
+instructions (Windows/macOS/Linux), the control API, root-kernel
+mode, updating, and security notes.
+
+<details>
+<summary><b>Custom pages (fork)</b></summary>
+
+|                           Extend                            |                           Profiles                           |
+| :---------------------------------------------------------: | :-----------------------------------------------------------: |
+| <img src="docs/pc/extend.png" alt="extend" width="400" /> | <img src="docs/pc/profiles.png" alt="profiles" width="400" /> |
+
+|                           Control                            |
+| :----------------------------------------------------------: |
+| <img src="docs/pc/control.png" alt="control" width="400" /> |
+
+</details>
+
 ## 🔗 Official Sites
 
 Use one of these official hosted-panel deployments:

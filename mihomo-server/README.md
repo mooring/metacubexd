@@ -1,7 +1,7 @@
 # mxserver — your own MetaCubeXD-style server, in Go
 
-A single Go binary that gives you the "MetaCubeXD server" feature set on a
-headless Linux box, without the TypeScript project:
+A single Go binary that gives you the "MetaCubeXD server" feature set on
+Windows, macOS and Linux, without the TypeScript project:
 
 - supervises the official **mihomo** binary as a child process (sidecar)
 - serves the **prebuilt MetaCubeXD web UI** (static files, no TS toolchain)
@@ -14,6 +14,16 @@ headless Linux box, without the TypeScript project:
   - **append rules** — per-profile override rules stored as plain text and
     prepended at activation, so they survive subscription refreshes;
     appending to the active profile re-activates it automatically
+  - **global rules extend** — Clash Verge-style prepend/append/delete
+    lists applied to every profile, edited on the dashboard's Extend page
+  - **global config overrides** — Config-page settings that apply over
+    every profile at render time and survive reloads/restarts
+  - **keyword + protocol auto-switch** — per-group automatic node
+    selection scoped to exactly the dashboard-filtered subset
+  - **kernel version management** — download/switch mihomo releases
+    per platform from the dashboard
+  - **in-place UI updates** — fork UI bundles from GitHub Releases,
+    swapped in while running (see "Updating" below)
 
 The browser keeps talking to mihomo's own API (`external-controller`) for
 node selection, connections, live rules and logs — that's the dashboard's
@@ -35,6 +45,7 @@ mxserver/
     autoswitch/        per-group keyword/protocol auto-switch
     geosite/           geosite.dat parser + search
     rootkernel/        root-kernel helper detection + sudoers specification
+    uiupdate/          in-place UI bundle update from GitHub Releases
     util/              YAML node helpers, JSON/log plumbing
   mxserver-bin       compiled linux/amd64 binary (rebuild: go build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .)
   bin/mihomo         mihomo v1.19.34 linux/amd64 (replace with your arch/version)
@@ -77,8 +88,24 @@ CONTROL_TOKEN=$(openssl rand -hex 24) CLASH_SECRET=$(openssl rand -hex 24) \
 
 Flags: `-addr :8080`, `-data ./data`, `-profiles ./profiles`, `-ui ./ui`,
 `-mihomo <path>`, `-api-addr 0.0.0.0:9090`, `-validate=true`,
-`-autostart=true`. Every flag has an env equivalent (`MX_ADDR`, `MX_DATA`,
-`MX_PROFILES`, `MX_UI`, `MIHOMO_BIN`, `CLASH_API_ADDR`).
+`-autostart=true`, `-env <path>`. Every flag has an env equivalent
+(`MX_ADDR`, `MX_DATA`, `MX_PROFILES`, `MX_UI`, `MIHOMO_BIN`,
+`CLASH_API_ADDR`, `MX_ENV_FILE`).
+
+The env file (`mxserver.env`: `MX_ADDR`, `CONTROL_TOKEN`,
+`CLASH_SECRET`) is searched at the `-env`/`MX_ENV_FILE` path first,
+then next to the executable, then the Windows per-user install root;
+mxserver logs which file it loaded and warns loudly when none is
+found (tokens are then generated for that run only). The Windows
+service is registered with an explicit `-env` path, because as
+LocalSystem per-user resolution differs from the installing user.
+Editing the env file does not need a service restart: every kernel
+(re)start render re-reads it first, so a core restart from the
+dashboard applies a new secret/token. And the env secret always
+wins over a stale rendered config — if the active profile no longer
+validates and the previous `config.yaml` is kept, its
+`secret:`/`external-controller:` are still synced from the env, so
+dashboard login with the env secret keeps working.
 
 ## Control API
 
@@ -97,6 +124,16 @@ All endpoints except health need `Authorization: Bearer <CONTROL_TOKEN>`.
 | PUT | `/api/control/profiles/{name}/rules` | `{"rules": ["...", "..."]}` replace all |
 | POST | `/api/control/profiles/{name}/rules` | `{"rule": "DOMAIN-SUFFIX,x.com,DIRECT"}` append |
 | POST | `/api/control/kernel/start\|stop\|restart` | |
+| GET/PUT | `/api/control/extend` | global prepend/append/delete rule lists |
+| GET/PUT | `/api/control/autoswitch` | per-group keyword/protocol auto-switch |
+| GET | `/api/control/kernel/versions` | bundled + managed + recent stable tags |
+| POST | `/api/control/kernel/switch` | `{"version": "vX.Y.Z"}` download + switch |
+| POST | `/api/control/geo/update` | refresh geodata files |
+| GET | `/api/control/geosite/search?domain=` | GeoSite categories matching a domain |
+| GET | `/api/control/geosite/names?q=` | GeoSite category name search |
+| GET | `/api/control/geosite/domains?name=&page=` | paginated domains of a category |
+| GET | `/api/control/ui/update-check` | current vs latest fork UI bundle |
+| POST | `/api/control/ui/update` | download + verify + swap UI bundle in place | |
 
 Appending/replacing rules on the **active** profile re-activates it, so the
 change is live in the kernel within a second (verified: the rule shows up in
@@ -114,8 +151,9 @@ from mxserver — no separate agent needed:
   gates every API call.
 - `GET /api/control/info` reports the features mxserver implements:
   `profiles`, `kernel-control`, `logs-sse`, `kernel-version`,
-  `geo-assets`, `runtime-config`, `tun`, `config-sections`, `extend`,
-  `autoswitch`, and — on macOS and Linux — `root-kernel`.
+  `geo-assets`, `geosite-search`, `runtime-config`, `tun`,
+  `config-sections`, `config-overrides`, `extend`, `autoswitch`,
+  `ui-update`, and — on macOS and Linux — `root-kernel`.
   Unimplemented features (system proxy, WebDAV backup, the visual
   config editor) stay hidden in the UI.
 - Render-time defaults: every rendered config gets `allow-lan: true`,
@@ -131,7 +169,17 @@ from mxserver — no separate agent needed:
   per-profile override rules, then the profile's own rules minus
   exact matches of the delete list, then append rules. Saving
   re-applies the active profile. The dashboard gains an **Extend**
-  page (sidebar) with one editor per list.
+  page (sidebar): a Clash Verge-style structured editor with
+  Prepend/Append/Delete tabs (add/edit/reorder rows, policy
+  suggestions from the active profile with free-text entry kept),
+  all 37 mihomo rule types in a searchable picker with one-line
+  definitions plus a foldable reference table, structured parsing
+  of logic rules (AND/OR/NOT/SUB-RULE; unparseable lines stay raw
+  and are preserved verbatim), per-list search, pagination, column
+  sorting with MATCH rows pinned last, new rules inserted first,
+  an Advanced raw-text mode with copy buttons, and a Geo dialog
+  that searches `geosite.dat` by domain or category name and lists
+  a category's domains paginated (type/domain/attributes).
 - Per-group keyword auto-switch: `GET/PUT /api/control/autoswitch`
   manages `<data>/autoswitch.yaml` (`{groups: {<name>: {keyword,
   enabled, protocols}}}`). The keyword is the text of the group's
@@ -159,6 +207,15 @@ from mxserver — no separate agent needed:
   under the group header; while a group has an auto-switch entry,
   its protocol popup edits sync to the agent (debounced) and
   re-render the group.
+- Proxies page (fork UI): UDP and XUDP are shown as separate
+  indicators in every list/card/table/tooltip — never merged.
+  Protocol filters exist globally (Config page) and per group (a
+  funnel popup listing only the protocols present in that group);
+  Jump to current / Switch to Recommended / Restore act on the
+  filtered list. Table mode sorts by clicking column headers. The
+  Config page also has a global font-size setting (0.7–2.0 rem,
+  scaling text and containers together); the UI ships in eight
+  locales.
 - Config edits in the dashboard are saved, not just hot-applied:
   `GET/PUT /api/control/config/section` reads/updates one top-level
   section of the active profile (map values merge like a mihomo
@@ -325,7 +382,9 @@ kept across upgrades) and adds firewall rules for both binaries.
 An options-page checkbox (default on) registers mxserver as an
 auto-start Windows service; the service runs as LocalSystem — so
 mihomo can create the TUN device — with explicit paths into that
-same `%AppData%\mxserver` folder. Uncheck it to run `mxserver.exe`
+same `%AppData%\mxserver` folder, including an explicit
+`-env %AppData%\mxserver\mxserver.env` argument so the service
+always loads the same tokens you see in that file. Uncheck it to run `mxserver.exe`
 manually instead (TUN then needs an elevated prompt; the
 root-kernel helper is a macOS/Linux feature and is not used on
 Windows). The same registration is available by hand from an

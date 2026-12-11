@@ -8,7 +8,7 @@ import (
 )
 
 // In-place dashboard UI update: mxserver downloads the fork's own
-// published UI bundle (ui-dist branch) and swaps it into UIDir
+// published UI bundle (GitHub Release) and swaps it into UIDir
 // while running — no repack/reinstall on Windows, macOS or Linux.
 
 var uiUpdateMu sync.Mutex

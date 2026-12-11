@@ -1,0 +1,72 @@
+name: ui-release
+
+# Publishes the fork's dashboard UI bundle as a GitHub Release.
+# mxserver's in-place UI update (src/uiupdate) polls the Releases
+# API for the newest stable ui-v* release and downloads its
+# version.json + ui.zip assets. Cut a release by pushing a tag:
+#   git tag ui-v1.280.1 && git push origin ui-v1.280.1
+# The tag version must match packages/ui/package.json.
+
+on:
+  push:
+    tags:
+      - 'ui-v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ui-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: build UI
+        run: bun run build:ui
+
+      - name: package ui.zip + version.json
+        id: package
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#ui-v}"
+          pkg_version="$(bun -e 'console.log(require("./packages/ui/package.json").version)')"
+          echo "tag version=$version package version=$pkg_version"
+          if [ "$version" != "$pkg_version" ]; then
+            echo "::error::tag ui-v$version does not match packages/ui/package.json version $pkg_version"
+            exit 1
+          fi
+          public="packages/ui/.output/public"
+          test -f "$public/index.html"
+          printf '%s\n' "$version" > "$public/ui-version.txt"
+          (cd "$public" && zip -qr "$GITHUB_WORKSPACE/ui.zip" .)
+          sha256="$(sha256sum ui.zip | cut -d' ' -f1)"
+          printf '{"version":"%s","zip":"ui.zip","sha256":"%s"}\n' "$version" "$sha256" > version.json
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          ls -la ui.zip version.json
+          cat version.json
+
+      - name: create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="Fork dashboard UI bundle v${{ steps.package.outputs.version }} for mxserver in-place update. Includes all custom pages (Extend, Profiles, Control, auto-switch, root-kernel) merged with the matching upstream MetaCubeXD release. Installed mxserver instances download ui.zip from this release, verify its sha256 (see version.json), and swap it in while running."
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" ui.zip version.json --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" ui.zip version.json \
+              --title "UI v${{ steps.package.outputs.version }}" \
+              --notes "$notes"
+          fi

@@ -195,11 +195,13 @@ from mxserver — no separate agent needed:
 - `POST /api/control/geo/update` refreshes the geodata files;
   `GET /api/control/config/runtime` returns the running config as YAML.
 - UI update: `GET /api/control/ui/update-check` compares the served
-  bundle's `ui-version.txt` against the fork's published `ui-dist`
-  manifest; `POST /api/control/ui/update` downloads the bundle,
-  verifies its sha256, and swaps it into the UI dir while running
-  (previous bundle kept as `ui.bak`). Source override:
-  `MX_UI_UPDATE_URL`.
+  bundle's `ui-version.txt` against the newest stable `ui-v*`
+  GitHub Release of the fork; `POST /api/control/ui/update`
+  downloads that release's `ui.zip`, verifies its sha256 against
+  the release's `version.json`, and swaps it into the UI dir while
+  running (previous bundle kept as `ui.bak`). Source overrides:
+  `MX_UI_RELEASES_URL` (Releases API list URL), `MX_UI_UPDATE_URL`
+  (bare `version.json` manifest URL, bypasses the Releases API).
 - Kernel versions: `GET /api/control/kernel/versions` lists the
   bundled kernel, managed downloads and recent stable release tags
   (GitHub API, cached 30 min); `POST /api/control/kernel/switch`
@@ -349,8 +351,10 @@ left alone with a warning.
 
 The dashboard UI updates **in place while mxserver runs** — Windows,
 macOS and Linux alike, no repack or reinstall. When the fork
-publishes a new UI bundle (the `ui-dist` branch: `version.json` +
-`ui.zip`), the panel version badge in the sidebar shows an update
+publishes a new UI bundle as a GitHub Release (tag `ui-vX.Y.Z`,
+assets `version.json` + `ui.zip`, built by the `ui-release`
+Actions workflow), the panel version badge in the sidebar shows an
+update
 ping; clicking it downloads the bundle through mxserver, verifies
 its sha256, swaps it into the UI directory (previous bundle kept as
 `ui.bak` beside it) and reloads the page. The bundle is always this

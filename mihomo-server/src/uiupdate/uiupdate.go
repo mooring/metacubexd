@@ -1,10 +1,10 @@
 // Package uiupdate implements in-place dashboard UI updates for
 // mxserver. The update source is the fork's own UI bundle published
-// on the ui-dist branch (version.json + ui.zip) — never upstream
-// stock, which would wipe the fork's Extend page, auto-switch and
-// root-kernel UI. The kernel's POST /upgrade/ui cannot be used:
-// mxserver serves the UI itself and the rendered kernel config has
-// no external-ui for mihomo to download into.
+// as a GitHub Release (tag ui-vX.Y.Z, assets version.json + ui.zip)
+// — never upstream stock, which would wipe the fork's Extend page,
+// auto-switch and root-kernel UI. The kernel's POST /upgrade/ui
+// cannot be used: mxserver serves the UI itself and the rendered
+// kernel config has no external-ui for mihomo to download into.
 package uiupdate
 
 import (
@@ -26,9 +26,12 @@ import (
 	"time"
 )
 
-// DefaultManifestURL is the fork's published UI bundle manifest.
-// Overridable with MX_UI_UPDATE_URL (tests, private mirrors).
-const DefaultManifestURL = "https://raw.githubusercontent.com/mooring/metacubexd/ui-dist/version.json"
+// DefaultReleasesURL lists the fork's GitHub Releases; the newest
+// stable ui-v* release carries the UI bundle. Overridable with
+// MX_UI_RELEASES_URL (tests, private mirrors). Setting
+// MX_UI_UPDATE_URL instead points at a bare version.json manifest
+// and bypasses the Releases API entirely.
+const DefaultReleasesURL = "https://api.github.com/repos/mooring/metacubexd/releases?per_page=10"
 
 type Manifest struct {
 	Version string `json:"version"`
@@ -43,8 +46,14 @@ type Status struct {
 }
 
 type Updater struct {
-	UIDir       string
-	ManifestURL string // empty = DefaultManifestURL (or MX_UI_UPDATE_URL)
+	UIDir string
+	// ManifestURL, when set (or MX_UI_UPDATE_URL is), selects
+	// direct-manifest mode: fetch that version.json and resolve
+	// its zip entry relative to it. Empty = GitHub Releases mode.
+	ManifestURL string
+	// ReleasesURL overrides DefaultReleasesURL in Releases mode
+	// (or MX_UI_RELEASES_URL).
+	ReleasesURL string
 	Client      *http.Client
 }
 
@@ -52,10 +61,17 @@ func (u *Updater) manifestURL() string {
 	if u.ManifestURL != "" {
 		return u.ManifestURL
 	}
-	if v := os.Getenv("MX_UI_UPDATE_URL"); v != "" {
+	return os.Getenv("MX_UI_UPDATE_URL")
+}
+
+func (u *Updater) releasesURL() string {
+	if u.ReleasesURL != "" {
+		return u.ReleasesURL
+	}
+	if v := os.Getenv("MX_UI_RELEASES_URL"); v != "" {
 		return v
 	}
-	return DefaultManifestURL
+	return DefaultReleasesURL
 }
 
 func (u *Updater) client() *http.Client {
@@ -115,23 +131,38 @@ func parseVersion(v string) []int {
 	return out
 }
 
-func (u *Updater) fetchManifest() (*Manifest, error) {
+// source is a resolved update offer: the manifest plus, in
+// Releases mode, the ui.zip asset's download URL (empty in
+// direct-manifest mode, where the zip entry resolves relative to
+// the manifest URL).
+type source struct {
+	manifest *Manifest
+	zipURL   string
+}
+
+func (u *Updater) getJSON(url string, out any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.manifestURL(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "mxserver-uiupdate")
 	resp, err := u.client().Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("manifest: %s", resp.Status)
+		return fmt.Errorf("%s: %s", url, resp.Status)
 	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+func (u *Updater) fetchManifestFrom(url string) (*Manifest, error) {
 	var m Manifest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m); err != nil {
+	if err := u.getJSON(url, &m); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
 	if m.Version == "" || m.Zip == "" || m.SHA256 == "" {
@@ -140,33 +171,95 @@ func (u *Updater) fetchManifest() (*Manifest, error) {
 	return &m, nil
 }
 
+type ghRelease struct {
+	TagName    string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+	Assets     []struct {
+		Name               string `json:"name"`
+		BrowserDownloadURL string `json:"browser_download_url"`
+	} `json:"assets"`
+}
+
+// pickUIRelease returns the first (newest) stable ui-v* release
+// and its version.json / ui.zip asset URLs.
+func pickUIRelease(releases []ghRelease) (manifestURL, zipURL string, err error) {
+	for _, r := range releases {
+		if r.Draft || r.Prerelease || !strings.HasPrefix(r.TagName, "ui-v") {
+			continue
+		}
+		for _, a := range r.Assets {
+			switch a.Name {
+			case "version.json":
+				manifestURL = a.BrowserDownloadURL
+			case "ui.zip":
+				zipURL = a.BrowserDownloadURL
+			}
+		}
+		if manifestURL == "" || zipURL == "" {
+			return "", "", fmt.Errorf("release %s lacks version.json/ui.zip assets", r.TagName)
+		}
+		return manifestURL, zipURL, nil
+	}
+	return "", "", fmt.Errorf("no stable ui-v* release found")
+}
+
+func (u *Updater) fetchSource() (*source, error) {
+	if mu := u.manifestURL(); mu != "" {
+		m, err := u.fetchManifestFrom(mu)
+		if err != nil {
+			return nil, err
+		}
+		return &source{manifest: m}, nil
+	}
+	var releases []ghRelease
+	if err := u.getJSON(u.releasesURL(), &releases); err != nil {
+		return nil, fmt.Errorf("releases: %w", err)
+	}
+	manifestURL, zipURL, err := pickUIRelease(releases)
+	if err != nil {
+		return nil, err
+	}
+	m, err := u.fetchManifestFrom(manifestURL)
+	if err != nil {
+		return nil, err
+	}
+	return &source{manifest: m, zipURL: zipURL}, nil
+}
+
 // Check reports current vs latest published UI version.
 func (u *Updater) Check() (Status, error) {
-	m, err := u.fetchManifest()
+	src, err := u.fetchSource()
 	if err != nil {
 		return Status{}, err
 	}
 	cur := CurrentVersion(u.UIDir)
 	return Status{
 		Current:         cur,
-		Latest:          m.Version,
-		UpdateAvailable: CompareVersions(m.Version, cur) > 0,
+		Latest:          src.manifest.Version,
+		UpdateAvailable: CompareVersions(src.manifest.Version, cur) > 0,
 	}, nil
 }
 
-// zipURLs resolves the manifest zip entry relative to the manifest
-// URL and adds ghproxy-style mirror fallbacks for github raw URLs,
-// mirroring kernelver's download reachability handling.
-func (u *Updater) zipURLs(m *Manifest) []string {
-	base, err := url.Parse(u.manifestURL())
-	if err != nil {
-		return []string{m.Zip}
+// zipURLs resolves the bundle zip URL — the release asset URL in
+// Releases mode, else the manifest zip entry relative to the
+// manifest URL — and adds ghproxy-style mirror fallbacks for
+// github URLs, mirroring kernelver's download reachability
+// handling.
+func (u *Updater) zipURLs(src *source) []string {
+	m := src.manifest
+	direct := src.zipURL
+	if direct == "" {
+		base, err := url.Parse(u.manifestURL())
+		if err != nil {
+			return []string{m.Zip}
+		}
+		ref, err := url.Parse(m.Zip)
+		if err != nil {
+			return []string{m.Zip}
+		}
+		direct = base.ResolveReference(ref).String()
 	}
-	ref, err := url.Parse(m.Zip)
-	if err != nil {
-		return []string{m.Zip}
-	}
-	direct := base.ResolveReference(ref).String()
 	urls := []string{direct}
 	if strings.Contains(direct, "github") {
 		urls = append(urls,
@@ -177,9 +270,10 @@ func (u *Updater) zipURLs(m *Manifest) []string {
 	return urls
 }
 
-func (u *Updater) downloadZip(m *Manifest) ([]byte, error) {
+func (u *Updater) downloadZip(src *source) ([]byte, error) {
+	m := src.manifest
 	var lastErr error
-	for _, link := range u.zipURLs(m) {
+	for _, link := range u.zipURLs(src) {
 		ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 		if err != nil {
@@ -270,11 +364,12 @@ func ExtractZip(zipBytes []byte, dst string) error {
 // backup), the new bundle takes its place. On failure the previous
 // UI is left (or restored) untouched. Returns the new version.
 func (u *Updater) Update() (string, error) {
-	m, err := u.fetchManifest()
+	src, err := u.fetchSource()
 	if err != nil {
 		return "", err
 	}
-	zb, err := u.downloadZip(m)
+	m := src.manifest
+	zb, err := u.downloadZip(src)
 	if err != nil {
 		return "", err
 	}

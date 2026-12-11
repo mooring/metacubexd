@@ -333,8 +333,11 @@ the dashboard works on Windows too: the downloader fetches the
 platform asset (`mihomo-windows-<arch>-<version>.zip`, extracted
 to `data\kernels\mihomo-<version>.exe`; `.gz` elsewhere), verifies
 it reports the requested version, and switches to it.
-Orphaned-kernel reclaim is Linux-only; on Windows a stale mihomo
-holding the API port is reported in the log, not killed.
+Orphaned-kernel reclaim works on Windows too (the listener pid is
+found via the IP Helper API), so a mihomo left behind by a crashed
+or restarted service is killed at startup exactly as on Linux —
+only ever after it answered with our secret; a foreign mihomo is
+left alone with a warning.
 
 ## Security notes
 

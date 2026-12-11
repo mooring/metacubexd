@@ -16,7 +16,9 @@ import {
   frontendReleaseAPI,
   useConfigActions,
 } from '~/composables/useApi'
+import { useControlInfo } from '~/composables/useControlInfo'
 import { useVersionQuery } from '~/composables/useQueries'
+import { effectiveUpdateAvailable } from '~/utils/versionUpgrade'
 
 interface Props {
   frontendVersion?: string
@@ -260,9 +262,20 @@ async function fetchReleases() {
   }
 }
 
+// Agent-managed installs (mxserver) update the UI by redeploying and
+// the kernel from the Control page; the kernel's own /upgrade/ui and
+// /upgrade endpoints cannot work there, so the badge is display-only.
+const { hasAgent } = useControlInfo()
+const frontendUpdateAvailable = computed(() =>
+  effectiveUpdateAvailable(frontendRelease.value?.isUpdateAvailable, hasAgent.value),
+)
+const backendUpdateAvailable = computed(() =>
+  effectiveUpdateAvailable(backendRelease.value?.isUpdateAvailable, hasAgent.value),
+)
+
 // Upgrade handlers
 async function handleFrontendUpgrade() {
-  if (upgradingUI.value || !frontendRelease.value?.isUpdateAvailable) return
+  if (upgradingUI.value || !frontendUpdateAvailable.value) return
 
   // #2069: the version badge reads as a passive display, but a click upgrades
   // the dashboard (downloads/replaces the UI). Guard the accidental click with a
@@ -274,7 +287,7 @@ async function handleFrontendUpgrade() {
 }
 
 async function handleBackendUpgrade() {
-  if (upgradingBackend.value || !backendRelease.value?.isUpdateAvailable) return
+  if (upgradingBackend.value || !backendUpdateAvailable.value) return
 
   // #2069: same accidental-click guard as the dashboard upgrade above.
   if (!window.confirm(t('upgradeCoreConfirm'))) return
@@ -289,9 +302,7 @@ async function handleBackendUpgrade() {
 const { t } = useI18n()
 
 const hasUpdate = computed(
-  () =>
-    !!frontendRelease.value?.isUpdateAvailable ||
-    !!backendRelease.value?.isUpdateAvailable,
+  () => frontendUpdateAvailable.value || backendUpdateAvailable.value,
 )
 
 const versionsTitle = computed(() => {
@@ -300,8 +311,8 @@ const versionsTitle = computed(() => {
 })
 
 function onCollapsedClick() {
-  if (frontendRelease.value?.isUpdateAvailable) return handleFrontendUpgrade()
-  if (backendRelease.value?.isUpdateAvailable) handleBackendUpgrade()
+  if (frontendUpdateAvailable.value) return handleFrontendUpgrade()
+  if (backendUpdateAvailable.value) handleBackendUpgrade()
 }
 
 // Watch for backend version changes
@@ -334,7 +345,7 @@ watch(
     >
       <!-- Update indicator -->
       <span
-        v-if="frontendRelease?.isUpdateAvailable"
+        v-if="frontendUpdateAvailable"
         class="absolute top-2 right-2 inline-grid translate-x-1/2 -translate-y-1/2"
       >
         <span
@@ -393,7 +404,7 @@ watch(
     >
       <!-- Update indicator -->
       <span
-        v-if="backendRelease?.isUpdateAvailable"
+        v-if="backendUpdateAvailable"
         class="absolute top-2 right-2 inline-grid translate-x-1/2 -translate-y-1/2"
       >
         <span

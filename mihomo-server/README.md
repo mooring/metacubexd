@@ -329,10 +329,12 @@ mxserver.exe init-env [path]   # write mxserver.env once
 ```
 
 Dashboard: http://127.0.0.1:8081. Kernel version switching from
-the dashboard is not supported on Windows (the downloader handles
-`.gz` assets only) — replace `mihomo.exe` manually to upgrade the
-kernel. Orphaned-kernel reclaim is Linux-only; on Windows a stale
-mihomo holding the API port is reported in the log, not killed.
+the dashboard works on Windows too: the downloader fetches the
+platform asset (`mihomo-windows-<arch>-<version>.zip`, extracted
+to `data\kernels\mihomo-<version>.exe`; `.gz` elsewhere), verifies
+it reports the requested version, and switches to it.
+Orphaned-kernel reclaim is Linux-only; on Windows a stale mihomo
+holding the API port is reported in the log, not killed.
 
 ## Security notes
 

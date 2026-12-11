@@ -1,6 +1,8 @@
 package kernelver
 
 import (
+	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -62,8 +64,38 @@ func KernelsDir(dataDir string) string {
 	return filepath.Join(dataDir, "kernels")
 }
 
+// assetName is the mihomo release asset for a platform: a .zip
+// holding mihomo-<os>-<arch>.exe on Windows, a gzipped bare binary
+// everywhere else.
+func assetName(goos, goarch, version string) string {
+	ext := "gz"
+	if goos == "windows" {
+		ext = "zip"
+	}
+	return fmt.Sprintf("mihomo-%s-%s-%s.%s", goos, goarch, version, ext)
+}
+
+// managedName is the installed filename of a downloaded kernel
+// under <data>/kernels. Windows needs the .exe suffix to exec it.
+func managedName(goos, version string) string {
+	if goos == "windows" {
+		return "mihomo-" + version + ".exe"
+	}
+	return "mihomo-" + version
+}
+
+// tmpName is the in-progress download filename. It keeps the .exe
+// suffix on Windows so DetectVersion can exec it before the rename
+// into place.
+func tmpName(goos, version string) string {
+	if goos == "windows" {
+		return "mihomo-" + version + ".tmp.exe"
+	}
+	return "mihomo-" + version + ".tmp"
+}
+
 func ManagedPath(dataDir, version string) string {
-	return filepath.Join(KernelsDir(dataDir), "mihomo-"+version)
+	return filepath.Join(KernelsDir(dataDir), managedName(runtime.GOOS, version))
 }
 
 func ChoicePath(dataDir string) string {
@@ -125,10 +157,7 @@ func (s *Source) RemoteVersions() []string {
 // problem as the geodata), verifies it reports the requested version,
 // and installs it under the kernels dir.
 func Download(dataDir, version string) (string, error) {
-	if runtime.GOOS == "windows" {
-		return "", fmt.Errorf("kernel download is not supported on windows")
-	}
-	asset := fmt.Sprintf("mihomo-%s-%s-%s.gz", runtime.GOOS, runtime.GOARCH, version)
+	asset := assetName(runtime.GOOS, runtime.GOARCH, version)
 	direct := "https://github.com/MetaCubeX/mihomo/releases/download/" + version + "/" + asset
 	urls := []string{
 		direct,
@@ -138,7 +167,7 @@ func Download(dataDir, version string) (string, error) {
 	if err := os.MkdirAll(KernelsDir(dataDir), 0o755); err != nil {
 		return "", err
 	}
-	tmp := ManagedPath(dataDir, version) + ".tmp"
+	tmp := filepath.Join(KernelsDir(dataDir), tmpName(runtime.GOOS, version))
 	var lastErr error
 	for _, u := range urls {
 		if err := FetchAsset(u, tmp); err != nil {
@@ -177,19 +206,54 @@ func FetchAsset(url, dst string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %s", resp.Status)
 	}
+	if strings.HasSuffix(url, ".zip") {
+		// Windows asset: a zip holding the .exe. It is ~22 MB, so
+		// buffer it (bounded) for zip.NewReader's random access.
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))
+		if err != nil {
+			return err
+		}
+		return extractZipExe(bytes.NewReader(body), int64(len(body)), dst)
+	}
 	gz, err := gzip.NewReader(resp.Body)
 	if err != nil {
 		return err
 	}
 	defer gz.Close()
+	return writeExecutable(dst, gz)
+}
+
+// writeExecutable streams r into dst with executable permissions.
+func writeExecutable(dst string, r io.Reader) error {
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(f, gz)
+	_, copyErr := io.Copy(f, r)
 	closeErr := f.Close()
 	if copyErr != nil {
 		return copyErr
 	}
 	return closeErr
+}
+
+// extractZipExe writes the first .exe entry of a mihomo Windows
+// release zip to dst.
+func extractZipExe(r io.ReaderAt, size int64, dst string) error {
+	zr, err := zip.NewReader(r, size)
+	if err != nil {
+		return err
+	}
+	for _, entry := range zr.File {
+		if entry.FileInfo().IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name), ".exe") {
+			continue
+		}
+		rc, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		return writeExecutable(dst, rc)
+	}
+	return fmt.Errorf("no .exe entry in kernel zip")
 }

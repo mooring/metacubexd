@@ -577,7 +577,8 @@ func (s *Server) handleKernelVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	if entries, err := os.ReadDir(kernelver.KernelsDir(s.cfg.DataDir)); err == nil {
 		for _, e := range entries {
-			if v := strings.TrimPrefix(e.Name(), "mihomo-"); kernelver.StableVersionRe.MatchString(v) {
+			v := strings.TrimSuffix(strings.TrimPrefix(e.Name(), "mihomo-"), ".exe")
+			if kernelver.StableVersionRe.MatchString(v) {
 				set[v] = true
 			}
 		}

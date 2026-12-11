@@ -259,6 +259,16 @@ describe('composables/useControlApi methods', () => {
     expect(post).toHaveBeenCalledWith('geo/update')
   })
 
+  it('checkUIUpdate() GETs ui/update-check', async () => {
+    await useControlApi().checkUIUpdate()
+    expect(get).toHaveBeenCalledWith('ui/update-check')
+  })
+
+  it('updateUI() POSTs ui/update with a download-sized timeout', async () => {
+    await useControlApi().updateUI()
+    expect(post).toHaveBeenCalledWith('ui/update', { timeout: 180_000 })
+  })
+
   it('searchGeoSite() GETs geosite/search with the domain as a search param', async () => {
     await useControlApi().searchGeoSite('www.google.com')
     expect(get).toHaveBeenCalledWith('geosite/search', {

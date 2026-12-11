@@ -212,21 +212,7 @@ export type ConnectionsTableColumnWidths = Partial<
 >
 
 export type DataUsageType =
-  | 'sourceIP'
-  | 'host'
-  | 'process'
-  | 'outbound'
-  | 'inboundUser'
-
-export interface DataUsageEntry {
-  type: DataUsageType
-  label: string
-  upload: number
-  download: number
-  total: number
-  firstSeen: number
-  lastSeen: number
-}
+  'sourceIP' | 'host' | 'process' | 'outbound' | 'inboundUser'
 
 export interface TrafficData {
   up: number
@@ -251,6 +237,9 @@ export interface Endpoint {
   secret: string
   // Optional friendly label shown instead of the raw URL in endpoint lists
   label?: string
+  // Send cross-origin cookies (`credentials: 'include'`) for backends behind
+  // cookie-based reverse-proxy auth such as Authelia (#2302).
+  includeCredentials?: boolean
 }
 
 export type ProxyWithProvider = Proxy & { provider?: string }

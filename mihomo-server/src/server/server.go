@@ -94,7 +94,7 @@ func (s *Server) kernelState() kernelState {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "autoswitch"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "autoswitch", "ui-update"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -171,6 +171,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/control/kernel/root-helper", s.handleSetRootKernel)
 	mux.HandleFunc("GET /api/control/kernel/logs", s.handleKernelLogs)
 	mux.HandleFunc("POST /api/control/geo/update", s.handleGeoUpdate)
+	mux.HandleFunc("GET /api/control/ui/update-check", s.handleUIUpdateCheck)
+	mux.HandleFunc("POST /api/control/ui/update", s.handleUIUpdate)
 	mux.HandleFunc("GET /api/control/geosite/search", s.handleGeoSiteSearch)
 	mux.HandleFunc("GET /api/control/geosite/names", s.handleGeoSiteNames)
 	mux.HandleFunc("GET /api/control/geosite/domains", s.handleGeoSiteDomains)

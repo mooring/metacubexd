@@ -390,6 +390,39 @@ describe('e2E Page Tests', () => {
       }
     })
 
+    it('should show the group actions in the master-detail header', async () => {
+      const currentPage = await gotoAppPath(page, '/proxies')
+      await currentPage.setViewportSize({ width: 1024, height: 600 })
+
+      try {
+        await currentPage.getByTitle('Master-detail').click()
+        const detailHeader = currentPage.getByTestId('master-detail-header')
+        const detailList = currentPage.getByTestId(
+          'master-detail-scroll-container',
+        )
+        await currentPage.getByRole('button', { name: /^Auto Select/ }).click()
+
+        await expect(
+          detailHeader.getByTestId('proxy-group-latency-test').isVisible(),
+        ).resolves.toBe(true)
+
+        await detailHeader.getByTestId('proxy-group-search-toggle').click()
+        await detailHeader.getByTestId('proxy-group-search').fill('Japan')
+        await expect
+          .poll(() => detailList.textContent(), { timeout: ELEMENT_TIMEOUT })
+          .not.toContain('Taiwan')
+        await expect(detailList.textContent()).resolves.toContain('Japan')
+
+        await detailHeader.getByTestId('proxy-group-search-clear').click()
+        await expect
+          .poll(() => detailList.textContent(), { timeout: ELEMENT_TIMEOUT })
+          .toContain('Taiwan')
+      } finally {
+        await currentPage.getByTitle('Card').click()
+        await currentPage.setViewportSize({ width: 1920, height: 1080 })
+      }
+    })
+
     it('should scroll the active proxy tab to top on mobile', async () => {
       const currentPage = getPage(page)
       await currentPage.setViewportSize({ width: 390, height: 844 })
@@ -1030,6 +1063,91 @@ describe('e2E Page Tests', () => {
           expect(scrollState.windowScrollY).toBe(0)
         }
       } finally {
+        await restoreDesktopLayout(currentPage)
+      }
+    })
+
+    it('should keep the mobile dock More button inside bounds and scale labels with rem (#2299)', async () => {
+      const currentPage = getPage(page)
+
+      try {
+        await configureMobileLayout(currentPage, true, 844)
+        await gotoAppPath(currentPage, '/overview')
+        await currentPage.waitForSelector(
+          'nav[aria-label="Mobile bottom navigation"]',
+          { timeout: ELEMENT_TIMEOUT },
+        )
+
+        const measureDock = () =>
+          currentPage.evaluate(() => {
+            const nav = document.querySelector<HTMLElement>(
+              'nav[aria-label="Mobile bottom navigation"]',
+            )
+            const dock = nav?.firstElementChild as HTMLElement | null
+            const moreBtn = nav?.querySelector<HTMLButtonElement>(
+              'button[aria-label="More menu"]',
+            )
+            if (!nav || !dock || !moreBtn) {
+              throw new Error('Mobile bottom navigation elements missing')
+            }
+            const dockRect = dock.getBoundingClientRect()
+            const moreRect = moreBtn.getBoundingClientRect()
+            const labels = Array.from(
+              dock.querySelectorAll<HTMLElement>('span[aria-hidden="true"]'),
+            ).map((el) => ({
+              text: el.textContent?.trim() ?? '',
+              fontSize: Number.parseFloat(getComputedStyle(el).fontSize),
+              rect: el.getBoundingClientRect().toJSON(),
+            }))
+            return {
+              dockRect: dockRect.toJSON(),
+              moreRect: moreRect.toJSON(),
+              labels,
+            }
+          })
+
+        const defaultMetrics = await measureDock()
+        expect(defaultMetrics.labels).toHaveLength(5)
+        // More button stays completely within the dock container (no overflow).
+        expect(defaultMetrics.moreRect.top).toBeGreaterThanOrEqual(
+          defaultMetrics.dockRect.top - 0.5,
+        )
+        expect(defaultMetrics.moreRect.bottom).toBeLessThanOrEqual(
+          defaultMetrics.dockRect.bottom + 0.5,
+        )
+        expect(defaultMetrics.moreRect.left).toBeGreaterThanOrEqual(
+          defaultMetrics.dockRect.left - 0.5,
+        )
+        expect(defaultMetrics.moreRect.right).toBeLessThanOrEqual(
+          defaultMetrics.dockRect.right + 0.5,
+        )
+        // All 5 labels use standard text-xs (12px at 16px root) and share the same baseline.
+        const defaultBottoms = defaultMetrics.labels.map((l) => l.rect.bottom)
+        for (const label of defaultMetrics.labels) {
+          expect(label.fontSize).toBeCloseTo(12, 0.5)
+          expect(Math.abs(label.rect.bottom - defaultBottoms[0]!)).toBeLessThan(
+            1.5,
+          )
+        }
+
+        // Verify labels scale with root font size (e.g. Android system font scale).
+        await currentPage.evaluate(() => {
+          document.documentElement.style.fontSize = '20px'
+        })
+        const scaledMetrics = await measureDock()
+        expect(scaledMetrics.moreRect.top).toBeGreaterThanOrEqual(
+          scaledMetrics.dockRect.top - 0.5,
+        )
+        expect(scaledMetrics.moreRect.bottom).toBeLessThanOrEqual(
+          scaledMetrics.dockRect.bottom + 0.5,
+        )
+        for (const label of scaledMetrics.labels) {
+          expect(label.fontSize).toBeCloseTo(15, 0.5)
+        }
+      } finally {
+        await currentPage.evaluate(() => {
+          document.documentElement.style.fontSize = ''
+        })
         await restoreDesktopLayout(currentPage)
       }
     })

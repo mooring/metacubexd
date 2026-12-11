@@ -8,6 +8,7 @@ import { randomUUID, transformEndpointURL } from '~/utils'
 // so the connect flow can never drift between the two screens.
 export function useConnect() {
   const router = useRouter()
+  const configStore = useConfigStore()
   const endpointStore = useEndpointStore()
   const runtimeConfig = useRuntimeConfig()
 
@@ -26,16 +27,16 @@ export function useConnect() {
     }
     if (
       typeof window !== 'undefined' &&
-      (window as any).__METACUBEXD_CONFIG__?.defaultBackendURL
+      window.__METACUBEXD_CONFIG__?.defaultBackendURL
     ) {
-      return (window as any).__METACUBEXD_CONFIG__.defaultBackendURL as string
+      return window.__METACUBEXD_CONFIG__.defaultBackendURL
     }
     return FALLBACK_BACKEND_URL
   })
 
   function onSuccess(id: string) {
     endpointStore.setSelectedEndpoint(id)
-    router.replace('/overview')
+    router.replace(configStore.defaultPage || '/overview')
   }
 
   // Probe a backend, then save + select it and navigate on success.
@@ -45,9 +46,17 @@ export function useConnect() {
   async function connect(
     url: string,
     secret: string,
-    options: { silent?: boolean; shouldNavigate?: () => boolean } = {},
+    options: {
+      silent?: boolean
+      shouldNavigate?: () => boolean
+      includeCredentials?: boolean
+    } = {},
   ): Promise<boolean> {
-    const { silent = false, shouldNavigate } = options
+    const {
+      silent = false,
+      shouldNavigate,
+      includeCredentials = false,
+    } = options
     if (!silent) {
       isSubmitting.value = true
       endpointError.value = null
@@ -56,7 +65,8 @@ export function useConnect() {
     try {
       const transformedURL = transformEndpointURL(url)
 
-      const error = await checkEndpointAPI(transformedURL, secret)
+      const { error, includeCredentials: resolvedIncludeCredentials } =
+        await checkEndpointAPI(transformedURL, secret, { includeCredentials })
       if (error) {
         if (!silent) endpointError.value = error
         return false
@@ -66,23 +76,43 @@ export function useConnect() {
       // user. A silent probe the user has since bypassed (focused/edited the
       // form) leaves no trace — no stray endpoint, no navigation.
       if (!shouldNavigate || shouldNavigate()) {
-        const id = randomUUID()
         const list = [...endpointStore.endpointList]
         const existing = list.find((history) => history.url === transformedURL)
+        let targetId: string
 
         if (!existing) {
+          targetId = randomUUID()
           endpointStore.setEndpointList([
-            { id, url: transformedURL, secret },
+            {
+              id: targetId,
+              url: transformedURL,
+              secret,
+              ...(resolvedIncludeCredentials
+                ? { includeCredentials: true }
+                : {}),
+            },
             ...list,
           ])
         } else {
-          // Reuse the saved entry, refresh its secret + id.
-          existing.secret = secret
-          existing.id = id
-          endpointStore.setEndpointList(list)
+          // Reuse the saved entry and preserve its ID (important for managed
+          // Desktop App endpoints like `local-mihomo`) while updating secret
+          // and credential mode.
+          targetId = existing.id
+          endpointStore.setEndpointList(
+            list.map((entry) => {
+              if (entry.id !== existing.id) return entry
+              const next = { ...entry, secret }
+              if (resolvedIncludeCredentials) {
+                next.includeCredentials = true
+              } else {
+                delete next.includeCredentials
+              }
+              return next
+            }),
+          )
         }
 
-        onSuccess(id)
+        onSuccess(targetId)
       }
       return true
     } finally {
@@ -102,10 +132,16 @@ export function useConnect() {
     isSubmitting.value = true
     endpointError.value = null
     try {
-      const error = await checkEndpointAPI(endpoint.url, endpoint.secret)
+      const { error, includeCredentials: resolvedIncludeCredentials } =
+        await checkEndpointAPI(endpoint.url, endpoint.secret, {
+          includeCredentials: endpoint.includeCredentials,
+        })
       if (error) {
         endpointError.value = error
         return false
+      }
+      if (resolvedIncludeCredentials && !endpoint.includeCredentials) {
+        endpointStore.updateEndpoint(id, { includeCredentials: true })
       }
       onSuccess(id)
       return true
@@ -121,7 +157,7 @@ export function useConnect() {
   // app runs without a real backend there (matching the auth middleware).
   async function autoLogin(
     query: Record<string, any>,
-    formData: { url: string; secret: string },
+    formData: { url: string; secret: string; includeCredentials?: boolean },
     options: { tryDefault?: boolean; shouldNavigate?: () => boolean } = {},
   ): Promise<void> {
     if (runtimeConfig.public.mockMode) return
@@ -138,16 +174,22 @@ export function useConnect() {
             ? window.location.protocol
             : 'http:'
       const port = query.port ? `:${query.port}` : ''
+      const includeCredentials =
+        query.credentials === 'include' ||
+        query.includeCredentials === 'true' ||
+        query.includeCredentials === '1'
 
       formData.url = `${protocol}//${hostname}${port}`
       formData.secret = query.secret || ''
-      await connect(formData.url, formData.secret)
+      formData.includeCredentials = includeCredentials
+      await connect(formData.url, formData.secret, { includeCredentials })
       return
     }
 
     if (tryDefault && endpointStore.endpointList.length === 0) {
       formData.url = defaultBackendURL.value
       formData.secret = ''
+      formData.includeCredentials = false
       probeTarget.value = transformEndpointURL(defaultBackendURL.value)
       probeState.value = 'probing'
       // Silent: the default backend is a guess, not the user's request, so a

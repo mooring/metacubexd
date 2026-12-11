@@ -43,6 +43,8 @@ interface ProxyInfo {
   xudp: boolean
   type: string
   provider: string
+  /** Member names for groups (Selector/URLTest/LoadBalance/Fallback/Relay). */
+  all?: string[]
 }
 
 export const useProxiesStore = defineStore('proxies', () => {
@@ -152,6 +154,58 @@ export const useProxiesStore = defineStore('proxies', () => {
     return undefined
   }
 
+  // Average of the successful (delay > 0) readings a load-balance group spreads
+  // across its members, rounded to a whole ms. A load-balance group has no
+  // single selected member (its `now` is empty), so the selected-member
+  // fallback that works for the other group types resolves to the group
+  // itself — which has no reading of its own. Averaging the members is the
+  // honest single number for "where my traffic actually goes". Members without
+  // a reading are skipped rather than counted as 0, so one dead member doesn't
+  // drag the average toward NOT_CONNECTED.
+  const averageLoadBalanceLatency = (
+    name: string,
+    finalTestUrl: string,
+  ): number | undefined => {
+    const members = proxyNodeMap.value[name]?.all
+    if (!members?.length) return undefined
+    const readings: number[] = []
+    for (const member of members) {
+      const latencies = latencyMap.value[member]
+      const reading = latencies?.[finalTestUrl]
+      if (reading && reading > 0) readings.push(reading)
+      else {
+        const reused = findPositiveLatency(latencies)
+        if (reused) readings.push(reused)
+      }
+    }
+    if (!readings.length) return undefined
+    return Math.round(readings.reduce((sum, v) => sum + v, 0) / readings.length)
+  }
+
+  // The best member's recorded series, used for the stability bar. A load-
+  // balance group has no series of its own, so surface the member with the
+  // lowest successful reading under the requested url (falling back to any
+  // successful series, mirroring pickLatencyHistory).
+  const loadBalanceHistory = (
+    name: string,
+    finalTestUrl: string,
+  ): Proxy['history'] | undefined => {
+    const members = proxyNodeMap.value[name]?.all
+    if (!members?.length) return undefined
+    let best: { series: Proxy['history']; delay: number } | undefined
+    for (const member of members) {
+      const series = pickLatencyHistory(
+        proxyNodeMap.value[member]?.latencyTestHistory ?? {},
+        finalTestUrl,
+      )
+      const lastDelay = series?.at(-1)?.delay ?? 0
+      if (lastDelay <= 0) continue
+      if (!best || lastDelay < best.delay)
+        best = { series: series as Proxy['history'], delay: lastDelay }
+    }
+    return best?.series
+  }
+
   const hasSuccessfulLatency = (history: Proxy['history'] | undefined) =>
     history?.some(({ delay }) => delay > 0) ?? false
 
@@ -235,14 +289,16 @@ export const useProxiesStore = defineStore('proxies', () => {
         .map((name) => getNowProxyNodeName(name))
         .filter((name): name is string => !!name),
     )
+    if (nodeSet.size === 0) return
 
+    const nextLatencyMap = { ...latencyMap.value }
     nodeSet.forEach((nodeName) => {
-      replaceNodeLatency(
-        nodeName,
-        finalTestUrl,
-        configStore.latencyQualityMap.NOT_CONNECTED,
-      )
+      nextLatencyMap[nodeName] = {
+        ...(nextLatencyMap[nodeName] || {}),
+        [finalTestUrl]: configStore.latencyQualityMap.NOT_CONNECTED,
+      }
     })
+    latencyMap.value = nextLatencyMap
   }
 
   const clearLatencyTestStateForGroup = (
@@ -276,17 +332,29 @@ export const useProxiesStore = defineStore('proxies', () => {
     results: Record<string, number>,
     testUrl: string | null,
   ) => {
-    Object.entries(results).forEach(([nodeName, delay]) => {
-      recordLatencyTestResult(nodeName, testUrl, delay)
+    const entries = Object.entries(results)
+    if (entries.length === 0) return
+    const finalTestUrl = normalizeLatencyTestUrl(testUrl)
+    const nextLatencyMap = { ...latencyMap.value }
+    entries.forEach(([nodeName, delay]) => {
+      const resolvedNodeName = getNowProxyNodeName(nodeName)
+      const resultDelay = Number.isFinite(delay)
+        ? delay
+        : configStore.latencyQualityMap.NOT_CONNECTED
+      nextLatencyMap[resolvedNodeName] = {
+        ...(nextLatencyMap[resolvedNodeName] || {}),
+        [finalTestUrl]: resultDelay,
+      }
     })
+    latencyMap.value = nextLatencyMap
   }
 
   // Set proxies info
   const setProxiesInfo = (
     proxyList: (ProxyWithProvider | ProxyNodeWithProvider)[],
   ) => {
-    const newProxyNodeMap = { ...proxyNodeMap.value }
-    const newLatencyMap = { ...latencyMap.value }
+    const newProxyNodeMap: Record<string, ProxyInfo> = {}
+    const newLatencyMap: Record<string, Record<string, number>> = {}
 
     proxyList.forEach((proxy) => {
       const { allTestUrlLatency, allTestUrlLatencyHistory } =
@@ -294,6 +362,7 @@ export const useProxiesStore = defineStore('proxies', () => {
 
       const { udp, xudp, type, now, name, tfo, provider = '' } = proxy
       const alive = 'alive' in proxy ? proxy.alive : undefined
+      const all = 'all' in proxy ? proxy.all : undefined
 
       newProxyNodeMap[proxy.name] = {
         alive,
@@ -305,6 +374,7 @@ export const useProxiesStore = defineStore('proxies', () => {
         name,
         tfo,
         provider,
+        all,
       }
 
       newLatencyMap[proxy.name] = allTestUrlLatency
@@ -439,6 +509,9 @@ export const useProxiesStore = defineStore('proxies', () => {
     )
   }
 
+  const isLoadBalance = (name: string) =>
+    proxyNodeMap.value[name]?.type.toLowerCase() === 'loadbalance'
+
   const groupSelection = (name: string) => {
     const chain = []
     const visited = new Set<string>()
@@ -484,8 +557,28 @@ export const useProxiesStore = defineStore('proxies', () => {
   const getLatencyByName = (name: string, testUrl: string | null) => {
     const finalTestUrl = configStore.resolveLatencyTestUrl(testUrl)
     if (isGroupProbeTarget(name)) {
+      // An interactive probe taken this session wins.
+      const probe = groupProbeHistory(name, finalTestUrl)
+      if (probe.length)
+        return (
+          probe.at(-1)?.delay ?? configStore.latencyQualityMap.NOT_CONNECTED
+        )
+      // No probe this session (#2287 made groupProbes the sole group source, so
+      // the fetch/batch-test reading in `latencyMap` was silently dropped).
+      if (isLoadBalance(name)) {
+        // Load-balance spreads across all members, so the selected-member
+        // fallback is meaningless — average the members instead.
+        return (
+          averageLoadBalanceLatency(name, finalTestUrl) ??
+          configStore.latencyQualityMap.NOT_CONNECTED
+        )
+      }
+      // Fall back to the group's currently-selected member — the pre-#2287
+      // behavior.
+      const member = latencyMap.value[getNowProxyNodeName(name)]
       return (
-        groupProbeHistory(name, finalTestUrl).at(-1)?.delay ??
+        member?.[finalTestUrl] ??
+        findPositiveLatency(member) ??
         configStore.latencyQualityMap.NOT_CONNECTED
       )
     }
@@ -517,7 +610,19 @@ export const useProxiesStore = defineStore('proxies', () => {
   // Get latency history by name
   const getLatencyHistoryByName = (name: string, testUrl: string | null) => {
     const finalTestUrl = configStore.resolveLatencyTestUrl(testUrl)
-    if (isGroupProbeTarget(name)) return groupProbeHistory(name, finalTestUrl)
+    if (isGroupProbeTarget(name)) {
+      const probe = groupProbeHistory(name, finalTestUrl)
+      if (probe.length) return probe
+      // Mirror getLatencyByName: no probe this session, so surface the
+      // currently-selected member's recorded series rather than leaving the
+      // bar blank. Load-balance has no selected member — use the best member's.
+      if (isLoadBalance(name))
+        return loadBalanceHistory(name, finalTestUrl) ?? []
+      const member = proxyNodeMap.value[getNowProxyNodeName(name)]
+      return (
+        pickLatencyHistory(member?.latencyTestHistory ?? {}, finalTestUrl) ?? []
+      )
+    }
     const nowProxyNodeName = getNowProxyNodeName(name)
     const nowHistories =
       proxyNodeMap.value[nowProxyNodeName]?.latencyTestHistory || {}
@@ -764,6 +869,7 @@ export const useProxiesStore = defineStore('proxies', () => {
     const timeout = provider?.timeout ?? configStore.latencyTestTimeoutDuration
     const memberNames = provider?.proxies.map((proxy) => proxy.name) ?? []
     const results: Record<string, number> = {}
+    let failedCount = 0
 
     try {
       for (
@@ -785,16 +891,11 @@ export const useProxiesStore = defineStore('proxies', () => {
               results[nodeName] = delay
               recordLatencyTestResult(nodeName, finalTestUrl, delay)
               appendLatencyHistoryEntry(nodeName, finalTestUrl, delay)
-              nodeRecommendationStore.recordTestResult(
-                nodeName,
-                delay > 0 ? delay : null,
-                delay > 0,
-              )
             } catch {
+              failedCount++
               const failedDelay = configStore.latencyQualityMap.NOT_CONNECTED
               results[nodeName] = failedDelay
               appendLatencyHistoryEntry(nodeName, finalTestUrl, failedDelay)
-              nodeRecommendationStore.recordTestResult(nodeName, null, false)
             }
           }),
         )
@@ -805,7 +906,13 @@ export const useProxiesStore = defineStore('proxies', () => {
       } catch {
         /* best-effort refresh */
       }
+      recordLatencyTestResults(results, finalTestUrl)
       nodeRecommendationStore.recordBatchResults(results)
+      if (memberNames.length > 0 && failedCount === memberNames.length) {
+        throw new Error(
+          `All latency probes failed for provider "${providerName}"`,
+        )
+      }
     } finally {
       proxyProviderLatencyTestingMap.value[providerName] = false
     }

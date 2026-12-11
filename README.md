@@ -34,7 +34,7 @@ A modern, beautiful, and fully-featured web dashboard for [Mihomo](https://githu
 - 📝 Live log streaming
 - 🎨 32 selectable themes with user color overrides
 - 📱 Fully responsive design for mobile devices
-- 🌐 Seven languages: English, 简体中文, Русский, 日本語, 한국어, Français, فارسی
+- 🌐 Eight languages: English, 简体中文, Русский, 日本語, 한국어, Français, فارسی, العربية
 
 ## 🖼️ Preview
 
@@ -197,3 +197,7 @@ Thanks to all the people who contribute to metacubexd!
 - [Vue.js](https://github.com/vuejs/core) - The Progressive JavaScript Framework
 - [daisyUI](https://github.com/saadeghi/daisyui) - Tailwind CSS components
 - [Tailwind CSS](https://tailwindcss.com) - Utility-first CSS framework
+
+### Scheduled WebDAV backups (server)
+
+With `CONTROL_TOKEN` configured, the WebDAV panel also offers an opt-in server-side backup schedule. Enter the WebDAV destination, credentials and directory, choose an interval (1–720 hours) and history retention (0 = unlimited, otherwise 1–365 copies), then save. The server stores credentials and the dashboard settings snapshot in `DATA_DIR/webdav-backup-schedule.json` (mode 0600 on Unix). Protect the data volume and use a trusted HTTPS control connection and WebDAV server. No browser is required once saved. Re-save the schedule to update the browser settings snapshot. Each successful run writes a timestamped JSON snapshot and the usual `metacubexd-backup.json` file. The existing restore semantics still apply (profiles are recreated; remote profiles become local snapshots). The scheduler tracks its own historical filenames locally and only prunes those files. Disabling the schedule removes its local credentials and history index, not remote copies; changing the destination starts a new history index. This is not a full server or Docker volume backup.

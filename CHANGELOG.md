@@ -1,5 +1,54 @@
 # Changelog
 
+## [1.280.1](https://github.com/MetaCubeX/metacubexd/compare/v1.280.0...v1.280.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent:** invoke System32 bsdtar explicitly for Windows zip extraction ([9841e62](https://github.com/MetaCubeX/metacubexd/commit/9841e627672f693e15b62525874d29f74f62115e))
+
+## [1.280.0](https://github.com/MetaCubeX/metacubexd/compare/v1.279.1...v1.280.0) (2026-12-11)
+
+
+### Features
+
+* **ui:** support cross-origin credentials for cookie-authenticated backends ([3d34445](https://github.com/MetaCubeX/metacubexd/commit/3d34445df89e239bfb603c5027e27178395b4810)), closes [#2302](https://github.com/MetaCubeX/metacubexd/issues/2302)
+
+
+### Bug Fixes
+
+* **desktop:** load compiled ESM preload bundle index.mjs ([6c1fb23](https://github.com/MetaCubeX/metacubexd/commit/6c1fb23dea9315e029dad5e9fd26f40270b06f8f)), closes [#2306](https://github.com/MetaCubeX/metacubexd/issues/2306)
+* **ui:** keep mobile dock More button within bounds and use rem label sizing ([c99f76a](https://github.com/MetaCubeX/metacubexd/commit/c99f76ad41d3b79cac2d78d0b521b94bdb847d88)), closes [#2299](https://github.com/MetaCubeX/metacubexd/issues/2299)
+
+## [1.279.1](https://github.com/MetaCubeX/metacubexd/compare/v1.279.0...v1.279.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **agent:** harden supervisor lifecycle, scheduler, validation and split router ([530d078](https://github.com/MetaCubeX/metacubexd/commit/530d0786d5c5f40847d45beb6968847d349e1187))
+* **config-editor:** prevent conflict mutations and split editor modules ([31522ea](https://github.com/MetaCubeX/metacubexd/commit/31522ea69c4b6c5cffec21affffea708736a269e))
+* **desktop:** eliminate sysproxy shell injection, harden helper IPC and split main ([0304b87](https://github.com/MetaCubeX/metacubexd/commit/0304b87329bea8f6e81620f16f7df5f8a9c146e8))
+* **server:** unify control auth, fix SPA fallback path and add shutdown cleanup ([644bbe6](https://github.com/MetaCubeX/metacubexd/commit/644bbe6620a30be33c0ddd8ba199355100846449))
+* **ui:** fix connection/shortcut/latency bugs, clean dead code and split views ([b02eb47](https://github.com/MetaCubeX/metacubexd/commit/b02eb47b123bc582efb09669a40e582231045032))
+
+## [1.279.0](https://github.com/MetaCubeX/metacubexd/compare/v1.278.1...v1.279.0) (2026-12-10)
+
+
+### Features
+
+* **agent,ui:** add scheduled WebDAV backups ([#2296](https://github.com/MetaCubeX/metacubexd/issues/2296)) ([2fc89b4](https://github.com/MetaCubeX/metacubexd/commit/2fc89b4121184ab34318bd01794316d6dc4a347a))
+* **ui:** add Arabic (ar) locale ([#2297](https://github.com/MetaCubeX/metacubexd/issues/2297)) ([eea9466](https://github.com/MetaCubeX/metacubexd/commit/eea946691b1e6d0b09a8ef71495b9c0e757dd91c))
+* **ui:** bring the group actions to the master-detail view ([#2291](https://github.com/MetaCubeX/metacubexd/issues/2291)) ([883922d](https://github.com/MetaCubeX/metacubexd/commit/883922d4d5fe43f09e64cc4d040be5ec04c2fbff))
+* **ui:** edit DNS through the managed Profile editor ([#2300](https://github.com/MetaCubeX/metacubexd/issues/2300)) ([4095b70](https://github.com/MetaCubeX/metacubexd/commit/4095b706da43ac030752964f9bfeafce549f6e9d))
+* **ui:** label and align panel/kernel version badges ([#2292](https://github.com/MetaCubeX/metacubexd/issues/2292)) ([80a05c2](https://github.com/MetaCubeX/metacubexd/commit/80a05c204b55f2baf40fa09cc00eb9fd334494ca))
+
+
+### Bug Fixes
+
+* **agent:** compare the control API token in constant time ([#2301](https://github.com/MetaCubeX/metacubexd/issues/2301)) ([b007114](https://github.com/MetaCubeX/metacubexd/commit/b0071143004867b94164efc4ff54b84bb756a003))
+* **ui:** retrieve latency for selector/fallback/urltest/loadbalance groups ([#2294](https://github.com/MetaCubeX/metacubexd/issues/2294)) ([0656190](https://github.com/MetaCubeX/metacubexd/commit/0656190181ce46634da79e431fee72ec8de874ff))
+* **ui:** show unknown, not clean, when an IP answer has no VPN flag ([#2298](https://github.com/MetaCubeX/metacubexd/issues/2298)) ([e3f9c12](https://github.com/MetaCubeX/metacubexd/commit/e3f9c127d6bfc628d1b2a7fdd42c55879fa9a174))
+
 ## [1.278.1](https://github.com/MetaCubeX/metacubexd/compare/v1.278.0...v1.278.1) (2026-11-30)
 
 

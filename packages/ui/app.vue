@@ -2,11 +2,19 @@
 import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css'
 
+const { locale } = useI18n()
+
 useHead({
   titleTemplate: (title) => (title ? `${title} - MetaCubeXD` : 'MetaCubeXD'),
+  htmlAttrs: {
+    lang: locale,
+  },
 })
 
 const configStore = useConfigStore()
+
+// Apply persisted custom CSS globally on app startup, not only on /config.
+useCustomCss()
 
 // vue-sonner defaults to a light theme, but the app default theme is dark, so an
 // unbound toaster ships bright cards over a dark UI. Derive the toaster theme

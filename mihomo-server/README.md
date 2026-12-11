@@ -194,6 +194,12 @@ from mxserver — no separate agent needed:
   `?token=` because EventSource cannot send headers).
 - `POST /api/control/geo/update` refreshes the geodata files;
   `GET /api/control/config/runtime` returns the running config as YAML.
+- UI update: `GET /api/control/ui/update-check` compares the served
+  bundle's `ui-version.txt` against the fork's published `ui-dist`
+  manifest; `POST /api/control/ui/update` downloads the bundle,
+  verifies its sha256, and swaps it into the UI dir while running
+  (previous bundle kept as `ui.bak`). Source override:
+  `MX_UI_UPDATE_URL`.
 - Kernel versions: `GET /api/control/kernel/versions` lists the
   bundled kernel, managed downloads and recent stable release tags
   (GitHub API, cached 30 min); `POST /api/control/kernel/switch`
@@ -338,6 +344,23 @@ found via the IP Helper API), so a mihomo left behind by a crashed
 or restarted service is killed at startup exactly as on Linux —
 only ever after it answered with our secret; a foreign mihomo is
 left alone with a warning.
+
+## Updating
+
+The dashboard UI updates **in place while mxserver runs** — Windows,
+macOS and Linux alike, no repack or reinstall. When the fork
+publishes a new UI bundle (the `ui-dist` branch: `version.json` +
+`ui.zip`), the panel version badge in the sidebar shows an update
+ping; clicking it downloads the bundle through mxserver, verifies
+its sha256, swaps it into the UI directory (previous bundle kept as
+`ui.bak` beside it) and reloads the page. The bundle is always this
+fork's own build — never upstream stock, which would lose the
+Extend page, auto-switch and root-kernel UI. Kernel updates work
+the same way from the Control page. Only mxserver itself (the Go
+binary) still updates by redeploying: `git pull && make
+install-server` on macOS/Linux, a new `mxserver-setup.exe` on
+Windows — and an install from before the `ui-update` feature needs
+that one last redeploy before in-place UI updates light up.
 
 ## Security notes
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ReleaseInfo } from '~/types'
+import type { UIUpdateStatus } from '~/types/control'
 import {
   arrow,
   autoUpdate,
@@ -9,6 +10,7 @@ import {
   useFloating,
 } from '@floating-ui/vue'
 import { IconInfoCircle } from '@tabler/icons-vue'
+import { toast } from 'vue-sonner'
 import {
   backendReleaseAPI,
   fetchBackendReleasesAPI,
@@ -16,9 +18,16 @@ import {
   frontendReleaseAPI,
   useConfigActions,
 } from '~/composables/useApi'
+import { useControlApi } from '~/composables/useControlApi'
 import { useControlInfo } from '~/composables/useControlInfo'
 import { useVersionQuery } from '~/composables/useQueries'
-import { effectiveUpdateAvailable } from '~/utils/versionUpgrade'
+import { controlErrorMessage } from '~/utils/controlError'
+import {
+  effectiveFrontendUpdateAvailable,
+  effectiveUpdateAvailable,
+  uiUpdateBadgeState,
+  uiUpdateVersionsLabel,
+} from '~/utils/versionUpgrade'
 
 interface Props {
   frontendVersion?: string
@@ -64,7 +73,10 @@ const isLoadingFrontendReleases = ref(true)
 const isLoadingBackendReleases = ref(true)
 
 // Computed for loading states
-const upgradingUI = computed(() => configActions.upgradingUI.value)
+const agentUpgradingUI = ref(false)
+const upgradingUI = computed(
+  () => configActions.upgradingUI.value || agentUpgradingUI.value,
+)
 const upgradingBackend = computed(() => configActions.upgradingBackend.value)
 
 // Floating UI for frontend tooltip
@@ -215,16 +227,47 @@ function onBackendTooltipMouseLeave() {
   isBackendTooltipOpen.value = false
 }
 
+onBeforeUnmount(() => {
+  clearFrontendTimeouts()
+  clearBackendTimeouts()
+})
+
+// Agent-managed in-place UI update ('ui-update' feature): the agent
+// checks the fork's published bundle and swaps it in while running.
+const { hasAgent, hasFeature, ready: controlReady } = useControlInfo()
+const agentUIStatus = ref<UIUpdateStatus | undefined>(undefined)
+const agentUIUpdateAvailable = computed(() =>
+  agentUIStatus.value ? agentUIStatus.value.updateAvailable : undefined,
+)
+const agentUIVersionsLabel = computed(() =>
+  agentUIStatus.value
+    ? uiUpdateVersionsLabel(agentUIStatus.value.current, agentUIStatus.value.latest)
+    : '',
+)
+
+async function fetchAgentUIUpdate() {
+  if (!hasFeature('ui-update')) return
+  try {
+    agentUIStatus.value = await useControlApi().checkUIUpdate()
+  } catch (err) {
+    console.error('Failed to check agent UI update:', err)
+  }
+}
+
 // Fetch release info
 async function fetchReleaseInfo() {
   if (!actualFrontendVersion.value || !actualBackendVersion.value) return
 
-  try {
-    frontendRelease.value = await frontendReleaseAPI(
-      actualFrontendVersion.value,
-    )
-  } catch (err) {
-    console.error('Failed to fetch frontend release:', err)
+  if (hasAgent.value) {
+    await fetchAgentUIUpdate()
+  } else {
+    try {
+      frontendRelease.value = await frontendReleaseAPI(
+        actualFrontendVersion.value,
+      )
+    } catch (err) {
+      console.error('Failed to fetch frontend release:', err)
+    }
   }
 
   try {
@@ -239,15 +282,21 @@ async function fetchReleases() {
   isLoadingFrontendReleases.value = true
   isLoadingBackendReleases.value = true
 
-  try {
-    frontendReleases.value = await fetchFrontendReleasesAPI(
-      actualFrontendVersion.value,
-      10,
-    )
-  } catch (err) {
-    console.error('Failed to fetch frontend releases:', err)
-  } finally {
+  if (hasAgent.value) {
+    // Agent mode: tooltip shows fork bundle update info, never the
+    // upstream changelog (it is not installable from here).
     isLoadingFrontendReleases.value = false
+  } else {
+    try {
+      frontendReleases.value = await fetchFrontendReleasesAPI(
+        actualFrontendVersion.value,
+        10,
+      )
+    } catch (err) {
+      console.error('Failed to fetch frontend releases:', err)
+    } finally {
+      isLoadingFrontendReleases.value = false
+    }
   }
 
   try {
@@ -262,15 +311,24 @@ async function fetchReleases() {
   }
 }
 
-// Agent-managed installs (mxserver) update the UI by redeploying and
-// the kernel from the Control page; the kernel's own /upgrade/ui and
-// /upgrade endpoints cannot work there, so the badge is display-only.
-const { hasAgent } = useControlInfo()
+// Agent-managed installs (mxserver): the kernel badge stays
+// display-only (kernel updates via the Control page; the kernel's
+// /upgrade cannot work there). The frontend badge is driven by the
+// agent's 'ui-update' check when advertised, else display-only.
 const frontendUpdateAvailable = computed(() =>
-  effectiveUpdateAvailable(frontendRelease.value?.isUpdateAvailable, hasAgent.value),
+  effectiveFrontendUpdateAvailable(
+    frontendRelease.value?.isUpdateAvailable,
+    hasAgent.value,
+    agentUIUpdateAvailable.value,
+  ),
 )
 const backendUpdateAvailable = computed(() =>
   effectiveUpdateAvailable(backendRelease.value?.isUpdateAvailable, hasAgent.value),
+)
+// Visible signs at every stage: ping when a newer bundle waits,
+// spinner + disabled while downloading/swapping.
+const frontendBadge = computed(() =>
+  uiUpdateBadgeState(frontendUpdateAvailable.value, upgradingUI.value),
 )
 
 // Upgrade handlers
@@ -280,10 +338,30 @@ async function handleFrontendUpgrade() {
   // #2069: the version badge reads as a passive display, but a click upgrades
   // the dashboard (downloads/replaces the UI). Guard the accidental click with a
   // confirm — same pattern as Sidebar's restartCoreConfirm.
-  if (!window.confirm(t('upgradeUIConfirm'))) return
+  const agentUpdate = hasFeature('ui-update')
+  const confirmText = agentUpdate
+    ? t('uiUpdateConfirm', { versions: agentUIVersionsLabel.value })
+    : t('upgradeUIConfirm')
+  if (!window.confirm(confirmText)) return
 
-  await configActions.upgradeUIAPI()
-  window.location.reload()
+  if (agentUpdate) {
+    agentUpgradingUI.value = true
+    try {
+      await useControlApi().updateUI()
+      window.location.reload()
+    } catch (err) {
+      console.error('Agent UI update failed:', err)
+      toast.error(t('uiUpdateFailed'), {
+        description: controlErrorMessage(err),
+      })
+      agentUpgradingUI.value = false
+    }
+    return
+  }
+
+  if (await configActions.upgradeUIAPI()) {
+    window.location.reload()
+  }
 }
 
 async function handleBackendUpgrade() {
@@ -292,8 +370,9 @@ async function handleBackendUpgrade() {
   // #2069: same accidental-click guard as the dashboard upgrade above.
   if (!window.confirm(t('upgradeCoreConfirm'))) return
 
-  await configActions.upgradeBackendAPI()
-  window.location.reload()
+  if (await configActions.upgradeBackendAPI()) {
+    window.location.reload()
+  }
 }
 
 // Collapsed sidebar rail: the default-collapsed sidebar previously rendered
@@ -306,7 +385,11 @@ const hasUpdate = computed(
 )
 
 const versionsTitle = computed(() => {
-  const base = `UI ${actualFrontendVersion.value} · Core ${actualBackendVersion.value}`
+  const base = `${t('panelVersionLabel')} ${actualFrontendVersion.value} · ${t('kernelVersionLabel')} ${actualBackendVersion.value}`
+  if (upgradingUI.value) return `${base} — ${t('uiUpdating')}`
+  if (agentUIUpdateAvailable.value) {
+    return `${base} — ${t('uiUpdateAvailable', { versions: agentUIVersionsLabel.value })}`
+  }
   return hasUpdate.value ? `${base} — ${t('pwaUpdateAvailable')}` : base
 })
 
@@ -314,6 +397,10 @@ function onCollapsedClick() {
   if (frontendUpdateAvailable.value) return handleFrontendUpgrade()
   if (backendUpdateAvailable.value) handleBackendUpgrade()
 }
+
+watch(controlReady, (ready) => {
+  if (ready && hasAgent.value) fetchAgentUIUpdate()
+})
 
 // Watch for backend version changes
 watch(
@@ -331,21 +418,23 @@ watch(
 <template>
   <div
     v-if="!collapsed"
-    class="mx-2 grid grid-cols-1 gap-2 pt-1 md:mx-0"
-    :class="horizontal ? 'grid-cols-2 sm:grid-cols-1' : ''"
+    class="grid w-fit max-w-full grid-cols-1 gap-2 pt-1"
+    :class="horizontal ? 'grid-cols-2 sm:ml-auto sm:grid-cols-1' : 'mx-auto'"
   >
     <!-- Frontend Version -->
     <button
       ref="frontendReference"
       type="button"
-      class="btn relative btn-sm"
+      class="btn relative min-w-0 btn-sm"
+      :disabled="frontendBadge.disabled"
+      :title="versionsTitle"
       @click="handleFrontendUpgrade"
       @mouseenter="onFrontendMouseEnter"
       @mouseleave="onFrontendMouseLeave"
     >
       <!-- Update indicator -->
       <span
-        v-if="frontendUpdateAvailable"
+        v-if="frontendBadge.showPing"
         class="absolute top-2 right-2 inline-grid translate-x-1/2 -translate-y-1/2"
       >
         <span
@@ -354,12 +443,28 @@ watch(
         <span class="col-start-1 row-start-1 h-2 w-2 rounded-full bg-info" />
       </span>
 
-      <span class="flex w-full items-center justify-center gap-2 text-xs">
-        {{ actualFrontendVersion }}
+      <span
+        class="flex w-full min-w-0 items-center justify-start gap-1.5 text-left text-xs"
+      >
         <span
-          v-if="upgradingUI"
-          class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent"
+          class="w-14 shrink-0 font-normal whitespace-nowrap text-base-content/60"
+        >
+          {{ t('panelVersionLabel') }}
+        </span>
+        <span class="truncate">{{ actualFrontendVersion }}</span>
+        <span
+          v-if="frontendBadge.showSpinner"
+          class="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent"
         />
+        <span v-if="upgradingUI" class="shrink-0 whitespace-nowrap">
+          {{ t('uiUpdating') }}
+        </span>
+        <span
+          v-else-if="agentUIUpdateAvailable"
+          class="shrink-0 whitespace-nowrap text-info"
+        >
+          → v{{ agentUIStatus?.latest }}
+        </span>
       </span>
     </button>
 
@@ -385,7 +490,26 @@ watch(
             class="absolute h-2 w-2 rotate-45 bg-base-100"
             :style="frontendArrowStyles"
           />
+          <div v-if="hasAgent" class="max-w-xs text-sm">
+            <div class="font-semibold">
+              {{ t('panelVersionLabel') }} {{ actualFrontendVersion }}
+            </div>
+            <template v-if="agentUIStatus">
+              <div v-if="agentUIUpdateAvailable" class="mt-1">
+                {{
+                  t('uiUpdateAvailable', { versions: agentUIVersionsLabel })
+                }}
+                <div class="mt-1 text-base-content/70">
+                  {{ t('uiUpdateClickToUpdate') }}
+                </div>
+              </div>
+              <div v-else class="mt-1 text-base-content/70">
+                {{ t('uiUpToDate') }}
+              </div>
+            </template>
+          </div>
           <Changelog
+            v-else
             :releases="frontendReleases"
             :is-loading="isLoadingFrontendReleases"
           />
@@ -397,7 +521,7 @@ watch(
     <button
       ref="backendReference"
       type="button"
-      class="btn relative btn-sm"
+      class="btn relative min-w-0 btn-sm"
       @click="handleBackendUpgrade"
       @mouseenter="onBackendMouseEnter"
       @mouseleave="onBackendMouseLeave"
@@ -413,11 +537,18 @@ watch(
         <span class="col-start-1 row-start-1 h-2 w-2 rounded-full bg-info" />
       </span>
 
-      <span class="flex w-full items-center justify-center gap-2 text-xs">
-        {{ actualBackendVersion }}
+      <span
+        class="flex w-full min-w-0 items-center justify-start gap-1.5 text-left text-xs"
+      >
+        <span
+          class="w-14 shrink-0 font-normal whitespace-nowrap text-base-content/60"
+        >
+          {{ t('kernelVersionLabel') }}
+        </span>
+        <span class="truncate">{{ actualBackendVersion }}</span>
         <span
           v-if="upgradingBackend"
-          class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent"
+          class="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent"
         />
       </span>
     </button>
@@ -462,6 +593,7 @@ watch(
       class="press-tactile relative flex aspect-square w-9 items-center justify-center rounded-lg border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-transparent text-base-content/70 hover:border-[color-mix(in_oklab,var(--color-base-content)_20%,transparent)] hover:bg-[color-mix(in_oklab,var(--color-base-content)_5%,transparent)] hover:text-base-content"
       :title="versionsTitle"
       :aria-label="versionsTitle"
+      :disabled="upgradingUI"
       @click="onCollapsedClick"
     >
       <IconInfoCircle class="h-5 w-5" />
@@ -478,16 +610,3 @@ watch(
     </button>
   </div>
 </template>
-
-<style scoped>
-.version-badge {
-  border: 1px solid
-    color-mix(in oklab, var(--color-base-content) 20%, transparent);
-  background: color-mix(in oklab, var(--color-base-200) 80%, transparent);
-  color: var(--color-base-content);
-}
-
-.version-badge:hover {
-  background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
-}
-</style>

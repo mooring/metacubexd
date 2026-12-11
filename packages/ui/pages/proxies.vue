@@ -27,6 +27,7 @@ import {
 import byteSize from 'byte-size'
 import Button from '~/components/Button.vue'
 import ConnectivityBoard from '~/components/ConnectivityBoard.vue'
+import ProxyGroupActions from '~/components/proxies/ProxyGroupActions.vue'
 import ProxyNodeCard from '~/components/ProxyNodeCard.vue'
 import ProxyNodeListItem from '~/components/ProxyNodeListItem.vue'
 import ProxyNodePreview from '~/components/ProxyNodePreview.vue'
@@ -63,6 +64,12 @@ const configStore = useConfigStore()
 const nodeRecommendationStore = useNodeRecommendationStore()
 const { hasFeature } = useControlInfo()
 
+// Progressive-render window for the inline ProxyNodes/ProviderProxyNodes
+// (upstream moved these into useProgressiveList; fork keeps its inline
+// components, which carry the protocol funnel/autoswitch/coverage UI).
+const PROXIES_INITIAL_RENDER_COUNT = 50
+const PROXIES_RENDER_STEP = 50
+
 // Batch latency test
 const {
   isRunning: isBatchTesting,
@@ -80,11 +87,6 @@ const proxyMasterDetail = ref<{
   scrollToTop: (behavior?: ScrollBehavior) => void
 }>()
 
-// Progressive rendering: only mount a window of nodes per group, growing as the
-// user scrolls near the bottom. Avoids mounting hundreds of cards in one frame
-// when a large group is expanded (the main cause of jank with many nodes).
-const PROXIES_INITIAL_RENDER_COUNT = 50
-const PROXIES_RENDER_STEP = 50
 const SCROLL_TO_TOP_THRESHOLD = 300
 const proxiesScrollEl = ref<HTMLElement | null>(null)
 const providersScrollEl = ref<HTMLElement | null>(null)
@@ -305,6 +307,7 @@ function getSortedProxyNames(proxyGroup: ProxyType) {
     urlForLatencyTest: configStore.urlForLatencyTest,
     performanceData: nodeRecommendationStore.performanceData,
     getNodeMeta: proxiesStore.getNode,
+    scoringWeights: nodeRecommendationStore.scoringWeights,
   })
 
   const available = filterProxiesByAvailability({
@@ -333,6 +336,7 @@ function getProviderProxyNames(
     urlForLatencyTest: configStore.urlForLatencyTest,
     performanceData: nodeRecommendationStore.performanceData,
     getNodeMeta: proxiesStore.getNode,
+    scoringWeights: nodeRecommendationStore.scoringWeights,
   })
 
   return filterProxiesByName(sorted, configStore.proxiesGroupNameFilter)
@@ -1566,9 +1570,24 @@ const ProviderProxyNodes = defineComponent({
           v-if="isMasterMode"
           ref="proxyMasterDetail"
           :groups="renderProxies"
-          :sorted-names-by-group="sortedNamesByGroup"
+          :sorted-names-by-group="filteredNamesByGroup"
           @scroll="updateScrollToTopVisibility"
-        />
+        >
+          <template #actions="{ group }">
+            <ProxyGroupSearch :proxy-group="group" />
+            <ProxyGroupProtocolFilter :proxy-group="group" />
+            <ProxyGroupActions
+              :proxy-group="group"
+              :recommended-node="
+                getRecommendedNode(group, filteredNamesByGroup[group.name])
+              "
+              @switch-to-recommended="
+                (g) => switchToRecommended(g, filteredNamesByGroup[g.name])
+              "
+              @tested="(g) => autoSwitchAfterTest([g])"
+            />
+          </template>
+        </ProxyMasterDetail>
         <ProxiesRenderWrapper v-else ref="proxyGroupsWrapper">
           <template v-if="proxyGroupsWrapper?.isTwoColumns" #even>
             <Collapse

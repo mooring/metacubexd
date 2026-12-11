@@ -59,6 +59,7 @@ export type ControlFeature =
   | 'geo-assets'
   | 'geosite-search'
   | 'webdav-backup'
+  | 'scheduled-webdav-backup'
   | 'runtime-config'
   | 'config-sections'
   | 'visual-config-editor'
@@ -66,6 +67,7 @@ export type ControlFeature =
   | 'extend'
   | 'autoswitch'
   | 'root-kernel'
+  | 'ui-update'
 
 export interface ProfileEditorSnapshot {
   profile: ProfileMeta
@@ -75,18 +77,8 @@ export interface ProfileEditorSnapshot {
   composedYaml: string
   schemaVersion: string
   composition: ProfileMeta[]
-  diagnostics: Array<{
-    path: Array<string | number>
-    code: string
-    message: string
-    severity: 'error' | 'warning'
-  }>
-  conflicts: Array<{
-    operation: import('@metacubexd/config-editor').ConfigPatchOperation
-    path: Array<string | number>
-    reason: 'changed' | 'missing' | 'duplicate' | 'invalid-target'
-    current?: unknown
-  }>
+  diagnostics: import('@metacubexd/config-editor').ConfigDiagnostic[]
+  conflicts: import('@metacubexd/config-editor').ConfigPatchConflict[]
 }
 
 export interface ProfileEditorPreview extends ProfileEditorSnapshot {
@@ -138,6 +130,19 @@ export interface KernelVersions {
 
 // POST /api/control/geo/update (capability-gated 'geo-assets'). Downloads the
 // geoip/geosite/mmdb databases into the kernel home dir (SHARED CONTRACTS).
+// GET /api/control/ui/update-check + POST /api/control/ui/update
+// (capability-gated 'ui-update'): the agent downloads the fork's own
+// published UI bundle and swaps it in while running.
+export interface UIUpdateStatus {
+  current: string
+  latest: string
+  updateAvailable: boolean
+}
+
+export interface UIUpdateResult {
+  version: string
+}
+
 export interface GeoUpdateResult {
   ok: boolean
   files: string[]
@@ -200,6 +205,25 @@ export interface WebdavCredentials {
 
 // POST /api/control/backup { webdav, uiSettings? } -> { ok, path }. The agent
 // bundles every profile (meta + content) and the supplied uiSettings object.
+export interface BackupScheduleStatus {
+  enabled: boolean
+  busy: boolean
+  intervalHours: number
+  retention: number
+  nextAt: number | null
+  lastSuccess: number | null
+  lastError: string | null
+  history: string[]
+}
+
+export type BackupScheduleInput = { enabled: false } | {
+  enabled: true
+  intervalHours: number
+  retention: number
+  webdav: WebdavCredentials
+  uiSettings?: unknown
+}
+
 export interface WebdavBackupResult {
   ok: boolean
   path: string

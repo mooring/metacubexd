@@ -2,6 +2,7 @@
 export interface IPSBResponse {
   ip: string
   country?: string
+  country_code?: string
   city?: string
   asn?: number
   asn_organization?: string
@@ -96,10 +97,10 @@ export interface IPAPIResponse {
   }
 }
 
-// VPNDetection (api.vpndetection.io) response, keyless
+// VPNDetection (api.vpndetection.io) response; is_vpn comes with a free key
 export interface VPNDetectionResponse {
   ip: string
-  is_vpn: boolean
+  is_vpn?: boolean
   is_tor: boolean
   is_relay: boolean
   location?: {
@@ -157,11 +158,7 @@ export interface IPInfo {
 
 // IP Provider type
 export type IPProvider =
-  | 'ip.sb'
-  | 'ipwho.is'
-  | 'ipapi.is'
-  | 'vpndetection.io'
-  | 'internetdata.io'
+  'ip.sb' | 'ipwho.is' | 'ipapi.is' | 'vpndetection.io' | 'internetdata.io'
 
 // Network latency result
 export interface LatencyResult {
@@ -169,21 +166,4 @@ export interface LatencyResult {
   latency: number | null
   status: 'success' | 'error' | 'pending'
   timestamp: number
-}
-
-// Network topology node
-export interface TopologyNode {
-  id: string
-  name: string
-  type: 'client' | 'proxy' | 'rule' | 'destination'
-  x?: number
-  y?: number
-}
-
-// Network topology edge
-export interface TopologyEdge {
-  source: string
-  target: string
-  traffic?: number
-  connections?: number
 }

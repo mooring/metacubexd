@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -120,6 +121,9 @@ func (s *Server) renderBootstrap() error {
 // (config saves) can surface it instead of failing silently.
 // The .bak rollback copy is NOT rotated here — activation owns it.
 func (s *Server) renderActive() error {
+	// Pick up mxserver.env edits (secret/token) without requiring a
+	// full service restart — core restart is enough.
+	s.refreshEnvSecrets()
 	name := s.profiles.ActiveName()
 	if name == "" {
 		return s.renderBootstrap()
@@ -128,6 +132,7 @@ func (s *Server) renderActive() error {
 	out, err := render.BuildConfig(s.profiles, s.cfg.DataDir, s.cfg.APIAddr, s.cfg.Secret, name)
 	if err != nil {
 		log.Printf("render: %v", err)
+		s.syncConfigAuthFallback()
 		return err
 	}
 	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
@@ -139,6 +144,7 @@ func (s *Server) renderActive() error {
 		os.Remove(tmp) //nolint:errcheck
 		util.LogErrorf("render: active profile %q no longer validates, keeping previous config: %s", name, util.ErrorReason(err))
 		util.LogDebugf("render: validation output for %q: %v", name, err)
+		s.syncConfigAuthFallback()
 		return err
 	}
 	if err := os.Rename(tmp, s.kernel.ConfigPath()); err != nil {
@@ -202,4 +208,47 @@ func (s *Server) reclaimOrphan() {
 		kernel.KillProcess(pid, true) //nolint:errcheck
 		time.Sleep(300 * time.Millisecond)
 	}
+}
+
+// syncConfigAuthFallback patches secret/external-controller in the
+// existing config.yaml when a full render failed, so the dashboard
+// can always log in with the mxserver.env secret even while the
+// active profile is broken.
+func (s *Server) syncConfigAuthFallback() {
+	if err := syncConfigAuth(s.kernel.ConfigPath(), s.cfg.APIAddr, s.cfg.Secret); err != nil {
+		log.Printf("render: sync config auth fallback: %v", err)
+		return
+	}
+	log.Printf("render: synced secret/external-controller in existing config.yaml from env")
+}
+
+// syncConfigAuth rewrites the top-level secret and
+// external-controller lines of a config file in place, adding them
+// when missing. Other lines are preserved verbatim.
+func syncConfigAuth(path, apiAddr, secret string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(b), "\n")
+	seenSecret, seenController := false, false
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "secret:"):
+			lines[i] = "secret: " + secret
+			seenSecret = true
+		case strings.HasPrefix(line, "external-controller:"):
+			lines[i] = "external-controller: " + apiAddr
+			seenController = true
+		}
+	}
+	var head []string
+	if !seenController {
+		head = append(head, "external-controller: "+apiAddr)
+	}
+	if !seenSecret {
+		head = append(head, "secret: "+secret)
+	}
+	lines = append(head, lines...)
+	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644)
 }

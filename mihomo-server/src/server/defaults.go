@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -94,6 +95,10 @@ func serviceArgs(baseDir string) []string {
 		"-profiles", filepath.Join(baseDir, "profiles"),
 		"-ui", filepath.Join(baseDir, "ui"),
 		"-mihomo", filepath.Join(baseDir, "mihomo.exe"),
+		// Explicit env path: as LocalSystem, per-user resolution
+		// differs from the installing user; a missed env file
+		// silently becomes a per-run generated secret.
+		"-env", filepath.Join(baseDir, "mxserver.env"),
 	}
 }
 
@@ -119,24 +124,55 @@ func exeDir() string {
 	return filepath.Dir(exe)
 }
 
+// envFileCandidates lists mxserver.env locations best-first: the
+// explicit -env/MX_ENV_FILE path, next to the executable, then the
+// Windows per-user install root.
+func envFileCandidates(explicit, exeDirectory, userConfigDir string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	add(explicit)
+	if exeDirectory != "" {
+		add(filepath.Join(exeDirectory, "mxserver.env"))
+	}
+	if base := defaultBaseDir(runtime.GOOS, userConfigDir); base != "" {
+		add(filepath.Join(base, "mxserver.env"))
+	}
+	return out
+}
+
+// envFlagValue pre-scans args for -env (the env file must load
+// before flag defaults are computed, so flag.Parse is too late).
+func envFlagValue(args []string) string {
+	for i, a := range args {
+		if a == "-env" || a == "--env" {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		}
+		if v, ok := strings.CutPrefix(a, "-env="); ok {
+			return v
+		}
+		if v, ok := strings.CutPrefix(a, "--env="); ok {
+			return v
+		}
+	}
+	return os.Getenv("MX_ENV_FILE")
+}
+
 // loadEnvFile loads mxserver.env into the process environment
 // (without overriding variables already set) so the service and
-// interactive runs share tokens/address. Search order: $MX_ENV_FILE,
-// next to the executable, then the Windows per-user install root.
-func loadEnvFile() {
-	candidates := []string{os.Getenv("MX_ENV_FILE")}
-	if dir := exeDir(); dir != "" {
-		candidates = append(candidates, filepath.Join(dir, "mxserver.env"))
-	}
-	if cfgDir, err := os.UserConfigDir(); err == nil {
-		if base := defaultBaseDir(runtime.GOOS, cfgDir); base != "" {
-			candidates = append(candidates, filepath.Join(base, "mxserver.env"))
-		}
-	}
-	for _, path := range candidates {
-		if path == "" {
-			continue
-		}
+// interactive runs share tokens/address. Returns the path loaded,
+// or "" when no candidate exists.
+func loadEnvFile(explicit string) string {
+	userConfigDir, _ := os.UserConfigDir()
+	for _, path := range envFileCandidates(explicit, exeDir(), userConfigDir) {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -146,6 +182,38 @@ func loadEnvFile() {
 				os.Setenv(k, v) //nolint:errcheck
 			}
 		}
-		return
+		return path
 	}
+	return ""
+}
+
+// refreshEnvSecrets re-reads the env file and applies CLASH_SECRET /
+// CONTROL_TOKEN changes, so editing mxserver.env then restarting the
+// core (not the whole service) takes effect. Returns true when a
+// value changed. Values are never logged.
+func (s *Server) refreshEnvSecrets() bool {
+	if s.cfg.EnvFile == "" {
+		return false
+	}
+	b, err := os.ReadFile(s.cfg.EnvFile)
+	if err != nil {
+		return false
+	}
+	env := parseEnvFile(string(b))
+	changed := false
+	if v := env["CLASH_SECRET"]; v != "" && v != s.cfg.Secret {
+		s.cfg.Secret = v
+		if s.kernel != nil {
+			s.kernel.SetSecret(v)
+		}
+		changed = true
+	}
+	if v := env["CONTROL_TOKEN"]; v != "" && v != s.cfg.Token {
+		s.cfg.Token = v
+		changed = true
+	}
+	if changed {
+		log.Printf("env file re-read: secret/token updated from %s", s.cfg.EnvFile)
+	}
+	return changed
 }

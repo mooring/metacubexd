@@ -34,6 +34,7 @@ type Config struct {
 	APIAddr     string // external-controller written into the active config
 	Token       string // control API bearer token
 	Secret      string // mihomo API secret injected at activation
+	EnvFile     string // mxserver.env path actually loaded ("" if none found)
 	Validate    bool   // run `mihomo -t` before swapping the active config
 	Autostart   bool   // start the kernel on boot if a config exists
 }
@@ -319,7 +320,12 @@ func handleInitEnv(args []string) int {
 
 // run serves until stop closes (console signal or SCM stop).
 func run(stop <-chan struct{}) {
-	loadEnvFile()
+	envFile := loadEnvFile(envFlagValue(os.Args[1:]))
+	if envFile != "" {
+		log.Printf("env file: %s", envFile)
+	} else {
+		log.Printf("WARNING: no mxserver.env found; tokens will be generated for this run and will not match any env file")
+	}
 	userConfigDir, _ := os.UserConfigDir()
 	defData, defProfiles, defUI := defaultDirs(runtime.GOOS, userConfigDir)
 	var cfg Config
@@ -331,6 +337,7 @@ func run(stop <-chan struct{}) {
 	flag.StringVar(&cfg.APIAddr, "api-addr", util.EnvOr("CLASH_API_ADDR", "0.0.0.0:9090"), "external-controller for the active config")
 	flag.BoolVar(&cfg.Validate, "validate", true, "run `mihomo -t` before activating a config")
 	flag.BoolVar(&cfg.Autostart, "autostart", true, "start the kernel on boot (with the bootstrap config when no profile is active)")
+	flag.StringVar(&cfg.EnvFile, "env", envFile, "mxserver.env path (loaded before flag defaults; re-read on kernel restart)")
 	flag.Parse()
 
 	cfg.Token = os.Getenv("CONTROL_TOKEN")

@@ -53,6 +53,14 @@ func (k *Kernel) runningLocked() (bool, int) {
 	return false, 0
 }
 
+// SetSecret updates the API secret used for liveness/reload checks,
+// e.g. after mxserver.env was edited and re-read.
+func (k *Kernel) SetSecret(secret string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.secret = secret
+}
+
 func (k *Kernel) Status() (bool, int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()

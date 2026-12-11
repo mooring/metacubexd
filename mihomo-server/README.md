@@ -43,6 +43,7 @@ mxserver/
   data/              created at runtime: config.yaml, active.txt, mihomo.log, geo caches
   mxserver.service   systemd unit (installed layout, see below)
   mxserver.openrc    OpenRC init script for Alpine (same layout)
+  installer/         Windows setup.exe (NSIS script + build-setup.sh)
 ```
 
 ## Run
@@ -302,6 +303,36 @@ and unloads it. `make uninstall-server` boots the agent out
 before removing the plist. The plist is re-rendered from
 `mxserver.env` on every install, so token changes in the env file
 take effect on reinstall followed by a kickstart.
+
+## Windows
+
+`installer/build-setup.sh` produces `mxserver-setup.exe` (needs Go,
+curl, python3 and NSIS 3 `makensis`): one installer packing
+`mxserver.exe`, `mihomo.exe` + `wintun.dll` (for TUN) and the UI.
+
+The installer places everything per-user under
+`%AppData%\mxserver\` (`ui\`, `data\`, `profiles\`, plus
+`mxserver.env` with random tokens on `:8081`, generated once and
+kept across upgrades) and adds firewall rules for both binaries.
+An options-page checkbox (default on) registers mxserver as an
+auto-start Windows service; the service runs as LocalSystem — so
+mihomo can create the TUN device — with explicit paths into that
+same `%AppData%\mxserver` folder. Uncheck it to run `mxserver.exe`
+manually instead (TUN then needs an elevated prompt; the
+root-kernel helper is a macOS/Linux feature and is not used on
+Windows). The same registration is available by hand from an
+elevated prompt:
+
+```
+mxserver.exe service install|uninstall|start|stop|status
+mxserver.exe init-env [path]   # write mxserver.env once
+```
+
+Dashboard: http://127.0.0.1:8081. Kernel version switching from
+the dashboard is not supported on Windows (the downloader handles
+`.gz` assets only) — replace `mihomo.exe` manually to upgrade the
+kernel. Orphaned-kernel reclaim is Linux-only; on Windows a stale
+mihomo holding the API port is reported in the log, not killed.
 
 ## Security notes
 

@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // --- root kernel mode (macOS + Linux user services) -----------------------
@@ -143,7 +142,7 @@ func (svc *Service) HelperFileOK() bool {
 	if err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
 		return false
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
+	if !ownerIsRoot(fi) {
 		return false
 	}
 	return true

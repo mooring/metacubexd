@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -196,12 +195,12 @@ func (s *Server) reclaimOrphan() {
 		return
 	}
 	log.Printf("reclaiming %s: killing orphaned mihomo (pid %d) from a previous mxserver run", s.cfg.APIAddr, pid)
-	syscall.Kill(pid, syscall.SIGTERM) //nolint:errcheck
+	kernel.KillProcess(pid, false) //nolint:errcheck
 	for i := 0; i < 25 && kernel.APIAlive(base, s.cfg.Secret); i++ {
 		time.Sleep(120 * time.Millisecond)
 	}
 	if kernel.APIAlive(base, s.cfg.Secret) {
-		syscall.Kill(pid, syscall.SIGKILL) //nolint:errcheck
+		kernel.KillProcess(pid, true) //nolint:errcheck
 		time.Sleep(300 * time.Millisecond)
 	}
 }

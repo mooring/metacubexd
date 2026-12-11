@@ -233,8 +233,7 @@ func resolveUIDir(dir string) string {
 }
 
 func findMihomo(explicit, dataDir string) string {
-	candidates := []string{explicit, filepath.Join(dataDir, "mihomo"), "./mihomo"}
-	for _, c := range candidates {
+	for _, c := range mihomoCandidates(explicit, dataDir, exeDir(), runtime.GOOS) {
 		if c == "" {
 			continue
 		}
@@ -243,18 +242,89 @@ func findMihomo(explicit, dataDir string) string {
 			return abs
 		}
 	}
-	if p, err := exec.LookPath("mihomo"); err == nil {
+	name := "mihomo"
+	if runtime.GOOS == "windows" {
+		name = "mihomo.exe"
+	}
+	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}
 	return explicit
 }
 
+// Main is the entry point. Subcommands:
+//
+//	mxserver service install|uninstall|start|stop|status   (Windows)
+//	mxserver init-env [path]   write mxserver.env once (random tokens)
+//
+// With no subcommand it serves in the foreground — or as a Windows
+// service when the SCM launched it.
 func Main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "service":
+			os.Exit(handleServiceCommand(os.Args[2:]))
+		case "init-env":
+			os.Exit(handleInitEnv(os.Args[2:]))
+		}
+	}
+	if isWindowsService() {
+		runService()
+		return
+	}
+	stop := make(chan struct{})
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sig
+		close(stop)
+	}()
+	run(stop)
+}
+
+// handleInitEnv writes mxserver.env with fresh random tokens if it
+// does not exist yet (installer step; existing tokens are kept).
+func handleInitEnv(args []string) int {
+	path := ""
+	if len(args) > 0 {
+		path = args[0]
+	}
+	if path == "" {
+		if cfgDir, err := os.UserConfigDir(); err == nil {
+			if base := defaultBaseDir(runtime.GOOS, cfgDir); base != "" {
+				path = filepath.Join(base, "mxserver.env")
+			}
+		}
+	}
+	if path == "" {
+		path = filepath.Join(exeDir(), "mxserver.env")
+	}
+	if util.FileExists(path) {
+		fmt.Printf("mxserver.env already exists, keeping it: %s\n", path)
+		return 0
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "init-env: %v\n", err)
+		return 1
+	}
+	if err := os.WriteFile(path, []byte(initEnvContent(":8081")), 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "init-env: %v\n", err)
+		return 1
+	}
+	fmt.Printf("wrote %s\n", path)
+	return 0
+}
+
+// run serves until stop closes (console signal or SCM stop).
+func run(stop <-chan struct{}) {
+	loadEnvFile()
+	userConfigDir, _ := os.UserConfigDir()
+	defData, defProfiles, defUI := defaultDirs(runtime.GOOS, userConfigDir)
 	var cfg Config
 	flag.StringVar(&cfg.Addr, "addr", util.EnvOr("MX_ADDR", ":8080"), "listen address for UI + control API")
-	flag.StringVar(&cfg.DataDir, "data", util.EnvOr("MX_DATA", "./data"), "mihomo data dir (active config, logs, caches)")
-	flag.StringVar(&cfg.ProfilesDir, "profiles", util.EnvOr("MX_PROFILES", "./profiles"), "profile store dir")
-	flag.StringVar(&cfg.UIDir, "ui", util.EnvOr("MX_UI", "./ui"), "MetaCubeXD static UI dir")
+	flag.StringVar(&cfg.DataDir, "data", util.EnvOr("MX_DATA", defData), "mihomo data dir (active config, logs, caches)")
+	flag.StringVar(&cfg.ProfilesDir, "profiles", util.EnvOr("MX_PROFILES", defProfiles), "profile store dir")
+	flag.StringVar(&cfg.UIDir, "ui", util.EnvOr("MX_UI", defUI), "MetaCubeXD static UI dir")
 	flag.StringVar(&cfg.MihomoBin, "mihomo", util.EnvOr("MIHOMO_BIN", ""), "path to the mihomo binary")
 	flag.StringVar(&cfg.APIAddr, "api-addr", util.EnvOr("CLASH_API_ADDR", "0.0.0.0:9090"), "external-controller for the active config")
 	flag.BoolVar(&cfg.Validate, "validate", true, "run `mihomo -t` before activating a config")
@@ -344,8 +414,6 @@ func Main() {
 		}
 	}()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	log.Printf("shutting down")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

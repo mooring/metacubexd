@@ -40,17 +40,6 @@ type Kernel struct {
 	rootPID int
 }
 
-// pidAlive reports whether pid exists. A root-owned process signals
-// EPERM rather than success for an unprivileged caller — that still
-// proves existence, which is all the root-mode watcher needs.
-func PidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
-}
-
 func (k *Kernel) runningLocked() (bool, int) {
 	if k.helper != "" {
 		if PidAlive(k.rootPID) {
@@ -378,7 +367,10 @@ func (k *Kernel) Stop() error {
 	k.cmd = nil
 	k.startedAt = time.Time{}
 	if err := p.Signal(syscall.SIGTERM); err != nil {
-		return err
+		// Windows processes have no SIGTERM; terminate directly.
+		if kerr := p.Kill(); kerr != nil {
+			return kerr
+		}
 	}
 	go func() {
 		time.Sleep(5 * time.Second)

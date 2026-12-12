@@ -1,12 +1,14 @@
 ; mxserver Windows installer.
 ;
-; Layout (per-user, as specified):
-;   %AppData%\mxserver\mxserver.exe   control server + dashboard host
-;   %AppData%\mxserver\mihomo.exe     kernel (+ wintun.dll for TUN)
-;   %AppData%\mxserver\ui\            MetaCubeXD dashboard
-;   %AppData%\mxserver\data\          active config, logs, geo caches
-;   %AppData%\mxserver\profiles\      profile store
-;   %AppData%\mxserver\mxserver.env   tokens/address, generated once
+; Layout (default install dir %ProgramFiles%\mxserver):
+;   %ProgramFiles%\mxserver\mxserver.exe   control server + dashboard host
+;   %ProgramFiles%\mxserver\mihomo.exe     kernel (+ wintun.dll for TUN)
+;   %ProgramFiles%\mxserver\ui\            MetaCubeXD dashboard
+;   %AppData%\mxserver\data\               active config, logs, geo caches
+;   %AppData%\mxserver\profiles\           profile store
+;   %AppData%\mxserver\mxserver.env        tokens/address, generated once
+; State stays per-user in %AppData% regardless of install dir; the
+; service registration passes both roots explicitly.
 ;
 ; Optional (checkbox, default on): register mxserver as an
 ; auto-start Windows service. The service runs as LocalSystem (so
@@ -33,7 +35,8 @@ Unicode True
 
 Name "mxserver"
 OutFile "${OUTFILE}"
-InstallDir "$APPDATA\mxserver"
+InstallDir "$PROGRAMFILES64\mxserver"
+InstallDirRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\mxserver" "InstallLocation"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "mxserver ${VERSION}"
@@ -120,11 +123,11 @@ Section "mxserver" SecMain
   SetOutPath "$INSTDIR\ui"
   File /r "${PAYLOAD}\ui\*.*"
 
-  CreateDirectory "$INSTDIR\data"
-  CreateDirectory "$INSTDIR\profiles"
+  CreateDirectory "$APPDATA\mxserver\data"
+  CreateDirectory "$APPDATA\mxserver\profiles"
 
   ; Tokens/address, generated once and preserved across upgrades.
-  nsExec::ExecToLog '"$INSTDIR\mxserver.exe" init-env "$INSTDIR\mxserver.env"'
+  nsExec::ExecToLog '"$INSTDIR\mxserver.exe" init-env "$APPDATA\mxserver\mxserver.env"'
 
   ; Firewall: allow inbound to the dashboard/API and the proxy ports.
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="mxserver"'
@@ -178,10 +181,11 @@ Section "Uninstall"
   Delete "$INSTDIR\uninstall.exe"
   RMDir /r "$INSTDIR\ui"
 
-  MessageBox MB_YESNO|MB_ICONQUESTION "Also delete mxserver data, profiles and tokens in $INSTDIR?$\n$\nChoose No to keep them for a later reinstall." /SD IDNO IDNO keep
-    RMDir /r "$INSTDIR\data"
-    RMDir /r "$INSTDIR\profiles"
-    Delete "$INSTDIR\mxserver.env"
+  MessageBox MB_YESNO|MB_ICONQUESTION "Also delete mxserver data, profiles and tokens in $APPDATA\mxserver?$\n$\nChoose No to keep them for a later reinstall." /SD IDNO IDNO keep
+    RMDir /r "$APPDATA\mxserver\data"
+    RMDir /r "$APPDATA\mxserver\profiles"
+    Delete "$APPDATA\mxserver\mxserver.env"
+    RMDir "$APPDATA\mxserver"
   keep:
   RMDir "$INSTDIR"
 SectionEnd

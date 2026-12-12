@@ -117,10 +117,10 @@ const extendTabs = computed<
   },
 ])
 
-// The description's [more] toggle: expands the rule-type
-// reference table (every type with an example and its
-// definition); the toggle reads [less] while it is open.
-const showTypeReference = ref(false)
+// The description's [more] link opens the rule-type reference
+// table (every type with an example and its definition) in a
+// dialog, so it never pushes or squeezes the rule list.
+const typeReferenceRef = ref<HTMLDialogElement>()
 
 // The Geo button (after Advanced) opens the geosite lookup dialog.
 const geoSearchRef = ref<{ open: () => void }>()
@@ -201,7 +201,10 @@ async function onSave() {
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-6 overflow-y-auto p-2">
+  <!-- shrink-0 on children: with more than a page of rules the flex
+     column otherwise compresses the header (hiding the description's
+     More entry), tabs and Save instead of scrolling. -->
+  <div class="flex h-full flex-col gap-6 overflow-y-auto p-2 [&>*]:shrink-0">
     <div
       v-if="!ready || !hasFeature('extend') || loading"
       class="flex h-64 items-center justify-center"
@@ -217,9 +220,9 @@ async function onSave() {
             {{ t('extendDescription') }}
             <button
               class="link link-primary ml-1 whitespace-nowrap"
-              @click="showTypeReference = !showTypeReference"
+              @click="typeReferenceRef?.showModal()"
             >
-              {{ showTypeReference ? t('less') : t('more') }}
+              {{ t('more') }}
             </button>
           </p>
         </div>
@@ -241,11 +244,22 @@ async function onSave() {
         </div>
       </div>
 
-      <div
-        v-if="showTypeReference"
-        class="max-h-96 overflow-y-auto rounded-box border border-base-content/10"
-      >
-        <table class="table-pin-rows table table-sm w-full">
+      <dialog ref="typeReferenceRef" class="modal modal-middle" aria-modal="true">
+        <div
+          class="modal-box flex max-h-[80vh] w-[80vw] max-w-[80vw] flex-col gap-3 overflow-hidden p-4"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-base font-semibold">{{ t('extend') }}</h3>
+            <button
+              class="btn btn-ghost btn-sm btn-circle"
+              :aria-label="t('close')"
+              @click="typeReferenceRef?.close()"
+            >
+              ✕
+            </button>
+          </div>
+          <div class="overflow-y-auto rounded-box border border-base-content/10">
+            <table class="table-pin-rows table table-sm w-full">
           <thead>
             <tr>
               <th>{{ t('type') }}</th>
@@ -267,9 +281,14 @@ async function onSave() {
               </td>
               <td class="font-medium text-primary">{{ EXTEND_RULE_DESCRIPTIONS[rt] }}</td>
             </tr>
-          </tbody>
-        </table>
-      </div>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+          <button>{{ t('close') }}</button>
+        </form>
+      </dialog>
 
       <div class="join">
         <button

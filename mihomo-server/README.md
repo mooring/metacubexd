@@ -93,19 +93,26 @@ Flags: `-addr :8080`, `-data ./data`, `-profiles ./profiles`, `-ui ./ui`,
 `CLASH_API_ADDR`, `MX_ENV_FILE`).
 
 The env file (`mxserver.env`: `MX_ADDR`, `CONTROL_TOKEN`,
-`CLASH_SECRET`) is searched at the `-env`/`MX_ENV_FILE` path first,
-then next to the executable, then the Windows per-user install root;
-mxserver logs which file it loaded and warns loudly when none is
-found (tokens are then generated for that run only). The Windows
-service is registered with an explicit `-env` path, because as
-LocalSystem per-user resolution differs from the installing user.
-Editing the env file does not need a service restart: every kernel
-(re)start render re-reads it first, so a core restart from the
+`CLASH_SECRET`; LF or CRLF both parse) is searched at the
+`-env`/`MX_ENV_FILE` path first, then next to the executable, then
+the Windows per-user root, then the parent of the `-data`
+directory; mxserver logs which file it loaded and warns loudly when
+none is found (tokens are then generated for that run only). File
+values are **authoritative over inherited environment** — a stale
+`CLASH_SECRET` in the Windows machine/user environment cannot
+shadow the file. The Windows service is registered with an
+explicit `-env` path, because as LocalSystem per-user resolution
+differs from the installing user. Editing the env file does not
+need a service restart: every kernel (re)start render and every
+profile activation re-reads it first, so a core restart from the
 dashboard applies a new secret/token. And the env secret always
-wins over a stale rendered config — if the active profile no longer
-validates and the previous `config.yaml` is kept, its
-`secret:`/`external-controller:` are still synced from the env, so
-dashboard login with the env secret keeps working.
+wins over a stale rendered config: on every render path (success,
+broken profile, bootstrap) `config.yaml`'s
+`secret:`/`external-controller:` are force-synced from the env
+before the kernel starts, so dashboard login with the env secret
+always works. On Linux/macOS the env file lives at
+`/var/lib/mihomo-server/mxserver.env`; on Windows at
+`%AppData%\mxserver\mxserver.env`.
 
 ## Control API
 
@@ -375,16 +382,21 @@ take effect on reinstall followed by a kickstart.
 curl, python3 and NSIS 3 `makensis`): one installer packing
 `mxserver.exe`, `mihomo.exe` + `wintun.dll` (for TUN) and the UI.
 
-The installer places everything per-user under
-`%AppData%\mxserver\` (`ui\`, `data\`, `profiles\`, plus
-`mxserver.env` with random tokens on `:8081`, generated once and
-kept across upgrades) and adds firewall rules for both binaries.
-An options-page checkbox (default on) registers mxserver as an
-auto-start Windows service; the service runs as LocalSystem — so
-mihomo can create the TUN device — with explicit paths into that
-same `%AppData%\mxserver` folder, including an explicit
-`-env %AppData%\mxserver\mxserver.env` argument so the service
-always loads the same tokens you see in that file. Uncheck it to run `mxserver.exe`
+The installer defaults to `%ProgramFiles%\mxserver\` for the
+binaries and UI (`mxserver.exe`, `mihomo.exe`, `wintun.dll`,
+`ui\`); state stays per-user under `%AppData%\mxserver\`
+(`data\`, `profiles\`, plus `mxserver.env` with random tokens on
+`:8081`, generated once and kept across upgrades) regardless of
+the install dir, and upgrades remember the previous install dir.
+Firewall rules are added for both binaries. An options-page
+checkbox (default on) registers mxserver as an auto-start Windows
+service; the service runs as LocalSystem — so mihomo can create
+the TUN device — with explicit paths for both roots (`-data`,
+`-profiles`, `-env` into `%AppData%\mxserver`; `-ui`, `-mihomo`
+next to `mxserver.exe`), so a custom install dir cannot split the
+service away from its env file. Re-running the installer
+re-registers an existing service with the current paths. Uncheck
+it to run `mxserver.exe`
 manually instead (TUN then needs an elevated prompt; the
 root-kernel helper is a macOS/Linux feature and is not used on
 Windows). The same registration is available by hand from an

@@ -65,9 +65,10 @@ dashboard, and adds the management layer mihomo's API doesn't have.
 Everything below is fork-only; upstream releases are merged in
 regularly and the custom pages are always kept.
 
-- **Runs everywhere**: Windows `setup.exe` (per-user install in
-  `%AppData%\mxserver`, optional auto-start LocalSystem service so TUN
-  works), macOS LaunchAgent, Linux systemd/OpenRC.
+- **Runs everywhere**: Windows `setup.exe` (binaries/UI default to
+  `%ProgramFiles%\mxserver`, state — data/profiles/`mxserver.env` —
+  per-user in `%AppData%\mxserver`, optional auto-start LocalSystem
+  service so TUN works), macOS LaunchAgent, Linux systemd/OpenRC.
 - **Profiles page**: store, import (URL or file), switch and refresh
   subscriptions; activation renders + validates (`mihomo -t`) +
   hot-reloads with rollback on a bad config.
@@ -98,12 +99,16 @@ regularly and the custom pages are always kept.
   — Windows, macOS and Linux, no repack or reinstall, previous
   bundle kept for rollback.
 - **Polish**: global font-size setting (0.7–2.0 rem), eight locales,
-  and env-secret handling that always wins over a stale rendered
-  config (`-env` explicit path, env re-read on core restart).
+  and env-secret handling that always wins — the env file is
+  authoritative over inherited environment, re-read on core restart,
+  and its secret is force-synced into `config.yaml` on every render
+  path, so dashboard login with the env secret always works.
 
 See [`mihomo-server/README.md`](mihomo-server/README.md) for install
 instructions (Windows/macOS/Linux), the control API, root-kernel
-mode, updating, and security notes.
+mode, updating, and security notes. 简体中文:
+[`README.zh-CN.md`](README.zh-CN.md) ·
+[`mihomo-server/README.zh-CN.md`](mihomo-server/README.zh-CN.md).
 
 <details>
 <summary><b>Custom pages (fork)</b></summary>

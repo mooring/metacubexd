@@ -28,6 +28,7 @@ func (s *Server) activate(name string) error {
 // a stopped kernel is started (plain activation) or left stopped with
 // the new config staged (settings writes).
 func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool) error {
+	s.refreshEnvSecrets()
 	render.EnsureGeodata(s.cfg.DataDir, false)
 	out, err := render.BuildConfig(s.profiles, s.cfg.DataDir, s.cfg.APIAddr, s.cfg.Secret, name)
 	if err != nil {
@@ -124,6 +125,10 @@ func (s *Server) renderActive() error {
 	// Pick up mxserver.env edits (secret/token) without requiring a
 	// full service restart — core restart is enough.
 	s.refreshEnvSecrets()
+	// Whatever path the render takes (success, broken profile,
+	// bootstrap), config.yaml's secret/external-controller end up
+	// equal to the env values — forced, always.
+	defer s.ensureConfigAuth()
 	name := s.profiles.ActiveName()
 	if name == "" {
 		return s.renderBootstrap()
@@ -208,6 +213,26 @@ func (s *Server) reclaimOrphan() {
 		kernel.KillProcess(pid, true) //nolint:errcheck
 		time.Sleep(300 * time.Millisecond)
 	}
+}
+
+// ensureConfigAuth forces config.yaml's secret/external-controller
+// to the current env values when they differ.
+func (s *Server) ensureConfigAuth() {
+	path := s.kernel.ConfigPath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	content := string(b)
+	if strings.Contains(content, "\nsecret: "+s.cfg.Secret+"\n") &&
+		strings.Contains(content, "\nexternal-controller: "+s.cfg.APIAddr+"\n") {
+		return
+	}
+	if strings.HasPrefix(content, "secret: "+s.cfg.Secret+"\n") &&
+		strings.Contains(content, "\nexternal-controller: "+s.cfg.APIAddr+"\n") {
+		return
+	}
+	s.syncConfigAuthFallback()
 }
 
 // syncConfigAuthFallback patches secret/external-controller in the

@@ -21,7 +21,7 @@ A modern, beautiful, and fully-featured web dashboard for [Mihomo](https://githu
 
 ## ⚡ Quick Start
 
-**Just want to try it?** Open **https://d.metacubex.one** and enter your mihomo address + secret.
+**Just want to try it?** Open **[https://d.metacubex.one](https://d.metacubex.one)** and enter your mihomo address + secret.
 
 ---
 

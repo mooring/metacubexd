@@ -14,7 +14,7 @@
 
 ## ⚡ 快速开始
 
-**只想试试？** 打开 **https://d.metacubex.one**，填入你的 mihomo 地址和密钥即可。
+**只想试试？** 打开 **[https://d.metacubex.one](https://d.metacubex.one)**，填入你的 mihomo 地址和密钥即可。
 
 ---
 

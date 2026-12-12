@@ -240,6 +240,7 @@
   "allowLan": "允许局域网访问",
   "enableTunDevice": "开启 TUN 转发",
   "extend": "全局扩展",
+  "extendRuleExamples": "扩展规则示例",
   "extendDescription": "全局规则扩展，在生成配置时应用于所有订阅。前置规则在订阅自身规则之前匹配，后置规则在之后匹配。保存后立即重新应用当前订阅。",
   "extendPrepend": "前置规则（最先匹配）",
   "extendAppend": "后置规则（最后匹配）",

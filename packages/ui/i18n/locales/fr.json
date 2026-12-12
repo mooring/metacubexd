@@ -240,6 +240,7 @@
   "allowLan": "Autoriser le LAN",
   "enableTunDevice": "Activer le périphérique TUN",
   "extend": "Extension",
+  "extendRuleExamples": "Exemples de règles d'extension",
   "extendDescription": "Global rules extend, applied to every profile when its config is generated. One rule per line. Saving re-applies the active profile immediately.",
   "extendPrepend": "Règles en tête (appliquées en premier)",
   "extendAppend": "Règles en fin (appliquées en dernier)",

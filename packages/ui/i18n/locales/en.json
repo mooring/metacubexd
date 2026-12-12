@@ -240,6 +240,7 @@
   "allowLan": "Allow Lan",
   "enableTunDevice": "Enable TUN Device",
   "extend": "Extend",
+  "extendRuleExamples": "Extend Rule Examples",
   "extendDescription": "Global rules extend, applied to every profile when its config is generated. Prepend rules run before a profile's own rules, append rules after them. Saving re-applies the active profile immediately.",
   "extendPrepend": "Prepend rules (run first)",
   "extendAppend": "Append rules (run last)",

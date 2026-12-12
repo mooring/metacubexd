@@ -240,6 +240,7 @@
   "allowLan": "اجازه LAN",
   "enableTunDevice": "فعال‌سازی دستگاه TUN",
   "extend": "قوانین تکمیلی",
+  "extendRuleExamples": "نمونه‌های قانون تکمیلی",
   "extendDescription": "Global rules extend, applied to every profile when its config is generated. One rule per line. Saving re-applies the active profile immediately.",
   "extendPrepend": "قوانین پیشین (ابتدا اجرا می‌شوند)",
   "extendAppend": "قوانین پسین (در انتها اجرا می‌شوند)",

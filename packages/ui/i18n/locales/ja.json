@@ -240,6 +240,7 @@
   "allowLan": "LAN を許可",
   "enableTunDevice": "TUN デバイスを有効化",
   "extend": "拡張ルール",
+  "extendRuleExamples": "拡張ルールの例",
   "extendDescription": "Global rules extend, applied to every profile when its config is generated. One rule per line. Saving re-applies the active profile immediately.",
   "extendPrepend": "前置ルール（最初に適用）",
   "extendAppend": "後置ルール（最後に適用）",

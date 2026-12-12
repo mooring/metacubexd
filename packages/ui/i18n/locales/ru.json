@@ -240,6 +240,7 @@
   "allowLan": "Разрешить LAN",
   "enableTunDevice": "Включить TUN устройство",
   "extend": "Расширение",
+  "extendRuleExamples": "Примеры правил расширения",
   "extendDescription": "Global rules extend, applied to every profile when its config is generated. One rule per line. Saving re-applies the active profile immediately.",
   "extendPrepend": "Правила в начало (применяются первыми)",
   "extendAppend": "Правила в конец (применяются последними)",

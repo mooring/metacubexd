@@ -240,6 +240,7 @@
   "allowLan": "LAN 허용",
   "enableTunDevice": "TUN 장치 사용",
   "extend": "확장 규칙",
+  "extendRuleExamples": "확장 규칙 예시",
   "extendDescription": "Global rules extend, applied to every profile when its config is generated. One rule per line. Saving re-applies the active profile immediately.",
   "extendPrepend": "앞에 추가되는 규칙 (먼저 실행)",
   "extendAppend": "뒤에 추가되는 규칙 (마지막에 실행)",

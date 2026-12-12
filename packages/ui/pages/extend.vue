@@ -249,7 +249,7 @@ async function onSave() {
           class="modal-box flex max-h-[80vh] w-[80vw] max-w-[80vw] flex-col gap-3 overflow-hidden p-4"
         >
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-base font-semibold">{{ t('extend') }}</h3>
+            <h3 class="text-base font-semibold">{{ t('extendRuleExamples') }}</h3>
             <button
               class="btn btn-ghost btn-sm btn-circle"
               :aria-label="t('close')"

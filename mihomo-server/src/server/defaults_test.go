@@ -87,7 +87,7 @@ func TestMihomoCandidates(t *testing.T) {
 
 func TestServiceArgs(t *testing.T) {
 	base := `C:\Users\niu\AppData\Roaming\mxserver`
-	args := serviceArgs(base)
+	args := serviceArgs(base, base)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"-addr :8081",

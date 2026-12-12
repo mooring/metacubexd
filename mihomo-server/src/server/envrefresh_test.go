@@ -13,10 +13,10 @@ import (
 // per-run generated secret that disagrees with mxserver.env.
 func TestServiceArgsIncludesEnvFile(t *testing.T) {
 	base := `C:\Users\niu\AppData\Roaming\mxserver`
-	joined := strings.Join(serviceArgs(base), " ")
+	joined := strings.Join(serviceArgs(base, base), " ")
 	want := "-env " + filepath.Join(base, "mxserver.env")
 	if !strings.Contains(joined, want) {
-		t.Errorf("serviceArgs = %v, missing %q", serviceArgs(base), want)
+		t.Errorf("serviceArgs = %v, missing %q", serviceArgs(base, base), want)
 	}
 }
 

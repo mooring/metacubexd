@@ -106,22 +106,39 @@ func serviceInstall() error {
 	if err != nil {
 		return err
 	}
+	// State root is %AppData%\mxserver; ui/mihomo sit next to the
+	// exe. A custom install dir splits the two — serviceArgs takes
+	// both roots explicitly.
 	base := defaultBaseDir("windows", cfgDir)
+	exeDirectory := filepath.Dir(exe)
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("connect to service manager (run elevated): %w", err)
 	}
 	defer m.Disconnect() //nolint:errcheck
 	if s, err := m.OpenService(serviceName); err == nil {
-		s.Close() //nolint:errcheck
-		fmt.Printf("service %q already installed\n", serviceName)
+		// Upgrade path: re-register with current exe/args (older
+		// registrations lack -env and may point at a stale base).
+		defer s.Close() //nolint:errcheck
+		cfg, err := s.Config()
+		if err != nil {
+			return err
+		}
+		cfg.BinaryPathName = serviceBinaryPath(exe, serviceArgs(exeDirectory, base))
+		cfg.DisplayName = serviceDisplayName
+		cfg.Description = serviceDescription
+		cfg.StartType = mgr.StartAutomatic
+		if err := s.UpdateConfig(cfg); err != nil {
+			return fmt.Errorf("update service config: %w", err)
+		}
+		fmt.Printf("service %q updated (auto-start, data in %s)\n", serviceName, base)
 		return nil
 	}
 	s, err := m.CreateService(serviceName, exe, mgr.Config{
 		DisplayName: serviceDisplayName,
 		Description: serviceDescription,
 		StartType:   mgr.StartAutomatic,
-	}, serviceArgs(base)...)
+	}, serviceArgs(exeDirectory, base)...)
 	if err != nil {
 		return err
 	}
@@ -240,4 +257,34 @@ func serviceStatus() error {
 	}
 	fmt.Printf("service %q: %s\n", serviceName, states[st.State])
 	return nil
+}
+
+// serviceBinaryPath renders the service command line the way SCM
+// stores it: quoted exe followed by quoted args where needed.
+func serviceBinaryPath(exe string, args []string) string {
+	parts := []string{quoteArg(exe)}
+	for _, a := range args {
+		parts = append(parts, quoteArg(a))
+	}
+	return joinArgs(parts)
+}
+
+func quoteArg(a string) string {
+	for _, r := range a {
+		if r == ' ' || r == '\t' {
+			return `"` + a + `"`
+		}
+	}
+	return a
+}
+
+func joinArgs(parts []string) string {
+	out := ""
+	for i, p := range parts {
+		if i > 0 {
+			out += " "
+		}
+		out += p
+	}
+	return out
 }

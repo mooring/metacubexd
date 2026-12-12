@@ -85,16 +85,19 @@ func mihomoCandidates(explicit, dataDir, exeDir, goos string) []string {
 }
 
 // serviceArgs is the argument list the Windows service is registered
-// with: explicit paths into the per-user install root, so the
-// LocalSystem service uses the same ui/data/profiles the installer
-// placed in %AppData%\mxserver (and inherits the rights TUN needs).
-func serviceArgs(baseDir string) []string {
+// with. State (data/profiles/mxserver.env) lives in the per-user
+// root %AppData%\mxserver; ui/mihomo.exe live next to mxserver.exe.
+// They coincide on a default install, but a custom install dir
+// (e.g. C:\programs\mxserver) splits them — pointing every path at
+// one root then misses the env file (LocalSystem service, secret
+// never syncs) or the UI/kernel. Explicit paths for both roots.
+func serviceArgs(exeDir, baseDir string) []string {
 	return []string{
 		"-addr", ":8081",
 		"-data", filepath.Join(baseDir, "data"),
 		"-profiles", filepath.Join(baseDir, "profiles"),
-		"-ui", filepath.Join(baseDir, "ui"),
-		"-mihomo", filepath.Join(baseDir, "mihomo.exe"),
+		"-ui", filepath.Join(exeDir, "ui"),
+		"-mihomo", filepath.Join(exeDir, "mihomo.exe"),
 		// Explicit env path: as LocalSystem, per-user resolution
 		// differs from the installing user; a missed env file
 		// silently becomes a per-run generated secret.
@@ -127,7 +130,7 @@ func exeDir() string {
 // envFileCandidates lists mxserver.env locations best-first: the
 // explicit -env/MX_ENV_FILE path, next to the executable, then the
 // Windows per-user install root.
-func envFileCandidates(explicit, exeDirectory, userConfigDir string) []string {
+func envFileCandidates(explicit, exeDirectory, userConfigDir string, dataDirs ...string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -143,27 +146,43 @@ func envFileCandidates(explicit, exeDirectory, userConfigDir string) []string {
 	if base := defaultBaseDir(runtime.GOOS, userConfigDir); base != "" {
 		add(filepath.Join(base, "mxserver.env"))
 	}
+	// Split install layout: exe elsewhere, data/profiles/env under
+	// %AppData%\mxserver, service as LocalSystem — the parent of
+	// the -data dir is where mxserver.env lives.
+	for _, d := range dataDirs {
+		if d != "" {
+			add(filepath.Join(filepath.Dir(d), "mxserver.env"))
+		}
+	}
 	return out
 }
 
 // envFlagValue pre-scans args for -env (the env file must load
 // before flag defaults are computed, so flag.Parse is too late).
 func envFlagValue(args []string) string {
+	if v := flagValue(args, "env"); v != "" {
+		return v
+	}
+	return os.Getenv("MX_ENV_FILE")
+}
+
+// flagValue pre-scans args for -name value / -name=value.
+func flagValue(args []string, name string) string {
 	for i, a := range args {
-		if a == "-env" || a == "--env" {
+		if a == "-"+name || a == "--"+name {
 			if i+1 < len(args) {
 				return args[i+1]
 			}
 			return ""
 		}
-		if v, ok := strings.CutPrefix(a, "-env="); ok {
+		if v, ok := strings.CutPrefix(a, "-"+name+"="); ok {
 			return v
 		}
-		if v, ok := strings.CutPrefix(a, "--env="); ok {
+		if v, ok := strings.CutPrefix(a, "--"+name+"="); ok {
 			return v
 		}
 	}
-	return os.Getenv("MX_ENV_FILE")
+	return ""
 }
 
 // loadEnvFile loads mxserver.env into the process environment so
@@ -175,7 +194,7 @@ func envFlagValue(args []string) string {
 // "" when no candidate exists.
 func loadEnvFile(explicit string) string {
 	userConfigDir, _ := os.UserConfigDir()
-	for _, path := range envFileCandidates(explicit, exeDir(), userConfigDir) {
+	for _, path := range envFileCandidates(explicit, exeDir(), userConfigDir, flagValue(os.Args[1:], "data")) {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			continue

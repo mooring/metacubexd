@@ -166,10 +166,13 @@ func envFlagValue(args []string) string {
 	return os.Getenv("MX_ENV_FILE")
 }
 
-// loadEnvFile loads mxserver.env into the process environment
-// (without overriding variables already set) so the service and
-// interactive runs share tokens/address. Returns the path loaded,
-// or "" when no candidate exists.
+// loadEnvFile loads mxserver.env into the process environment so
+// the service and interactive runs share tokens/address. File
+// values WIN over inherited environment: a stale CLASH_SECRET in
+// the Windows machine/user environment (inherited by the
+// LocalSystem service) otherwise shadows the env file forever and
+// restarts keep using the old secret. Returns the path loaded, or
+// "" when no candidate exists.
 func loadEnvFile(explicit string) string {
 	userConfigDir, _ := os.UserConfigDir()
 	for _, path := range envFileCandidates(explicit, exeDir(), userConfigDir) {
@@ -178,9 +181,7 @@ func loadEnvFile(explicit string) string {
 			continue
 		}
 		for k, v := range parseEnvFile(string(b)) {
-			if _, set := os.LookupEnv(k); !set {
-				os.Setenv(k, v) //nolint:errcheck
-			}
+			os.Setenv(k, v) //nolint:errcheck
 		}
 		return path
 	}

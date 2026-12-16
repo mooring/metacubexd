@@ -1,0 +1,32 @@
+# metacubexd (mihomo-server fork) — dev tools managed by mise.
+# JS dependencies and scripts are managed by Bun (bun.lock).
+#
+#   mise install     # install the pinned tools below
+#   mise run build   # build dashboard UI + mxserver binary
+#   mise run test    # UI unit tests + mxserver Go tests
+
+[tools]
+go = "1.27.5"
+bun = "1.4.4"
+
+[env]
+CGO_ENABLED = "0"
+
+[tasks.build-ui]
+description = "Build the dashboard UI"
+run = "bun install --frozen-lockfile && bun run build:ui"
+
+[tasks.build-server]
+description = "Build the mxserver binary"
+run = "cd mihomo-server && go build -trimpath -o mxserver-bin ."
+
+[tasks.build]
+description = "Build dashboard UI + mxserver"
+depends = ["build-ui", "build-server"]
+
+[tasks.test]
+description = "UI unit tests + mxserver Go tests"
+run = """
+cd packages/ui && bun run test:unit
+cd ../../mihomo-server && go vet ./... && go test ./...
+"""

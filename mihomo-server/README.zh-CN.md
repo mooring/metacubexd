@@ -262,15 +262,17 @@ make install-server   # 构建 + 安装 mxserver
   由本目录 `mxserver.plist` 渲染，路径和 `mxserver.env` 的 token
   烘焙其中，模式 600）。
 
-然后启用：
+macOS 上 `make install-server` 会在替换已安装文件前自动停止并卸载
+已有 LaunchAgent，安装完成后加载新服务，无需手动执行 launchctl。
+设置 `DESTDIR` 时仅暂存文件，不操作系统服务。
+
+Linux 上安装后启用：
 
 ```sh
 # systemd
 sudo systemctl enable --now mxserver
 # Alpine / OpenRC
 sudo rc-update add mxserver default && sudo rc-service mxserver start
-# macOS / launchd（以登录用户，无 sudo）
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.metacubexd.mxserver.plist
 ```
 
 macOS 上以登录用户运行 `make install-server`（不要整体 sudo）：
@@ -322,9 +324,10 @@ macOS 上服务是 LaunchAgent，在你自己的 gui 域用 launchctl 控制
 `bootstrap gui/$(id -u) <plist>` 启动，
 `kickstart -k gui/$(id -u)/com.metacubexd.mxserver` 重启，
 `bootout gui/$(id -u)/com.metacubexd.mxserver` 停止并卸载。
-`make uninstall-server` 在删 plist 前先 bootout agent。plist
-每次安装都从 `mxserver.env` 重新渲染，所以 env 文件改 token 后
-重装 + kickstart 生效。
+`make uninstall-server` 在删 plist 前先 bootout agent。
+`make install-server` 同样在替换文件前 bootout 已有 agent，安装后
+bootstrap 新 plist。plist 每次安装都从 `mxserver.env` 重新渲染，
+所以 env 文件改 token 后重装即生效，无需另外 kickstart。
 
 ## Windows
 

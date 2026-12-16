@@ -303,15 +303,17 @@ make install-server   # build + install mxserver
   rendered from `mxserver.plist` in this directory with the paths
   and the tokens from `mxserver.env` baked in, mode 600).
 
-Then enable it:
+On macOS, `make install-server` automatically stops and unloads an existing
+LaunchAgent before replacing the installed files, then loads the new agent.
+No manual launchctl command is needed. A `DESTDIR` install only stages files.
+
+On Linux, enable it after installation:
 
 ```sh
 # systemd
 sudo systemctl enable --now mxserver
 # Alpine / OpenRC
 sudo rc-update add mxserver default && sudo rc-service mxserver start
-# macOS / launchd (as your login user, no sudo)
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.metacubexd.mxserver.plist
 ```
 
 On macOS, run `make install-server` as your login user (not under
@@ -372,9 +374,10 @@ in your own gui domain (the plist label is
 starts it, `kickstart -k gui/$(id -u)/com.metacubexd.mxserver`
 restarts it, `bootout gui/$(id -u)/com.metacubexd.mxserver` stops
 and unloads it. `make uninstall-server` boots the agent out
-before removing the plist. The plist is re-rendered from
-`mxserver.env` on every install, so token changes in the env file
-take effect on reinstall followed by a kickstart.
+before removing the plist. `make install-server` also boots out an existing
+agent before replacing its files, then bootstraps the newly installed plist.
+The plist is re-rendered from `mxserver.env` on every install, so token
+changes take effect on reinstall without a separate kickstart.
 
 ## Windows
 

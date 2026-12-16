@@ -6,6 +6,8 @@
   tokens from the generated mxserver.env) into
   ~/Library/LaunchAgents/com.metacubexd.mxserver.plist. The agent
   runs as the login user; the state dir is chowned to that user.
+  Installation unloads an existing agent before replacing files,
+  then loads the newly installed plist automatically.
 
   Control it with launchctl (no sudo — your own gui domain):
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.metacubexd.mxserver.plist

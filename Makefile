@@ -75,6 +75,12 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 	@test -n "$(DESTDIR)" || [ "$(UNAME_S)" = "Darwin" ] || [ "$$(id -u)" = "0" ] || { echo "install-server: needs root — run: sudo make install-server (or stage with DESTDIR=<dir>)"; exit 1; }
 	@test -x $(SERVER_DIR)/bin/mihomo && $(SERVER_DIR)/bin/mihomo -v >/dev/null 2>&1 || $(MAKE) assets
 	$(MAKE) ui
+	@if [ -z "$(DESTDIR)" ] && [ "$(UNAME_S)" = "Darwin" ]; then \
+		if launchctl print gui/$(TARGET_UID)/com.metacubexd.mxserver >/dev/null 2>&1; then \
+			launchctl bootout gui/$(TARGET_UID)/com.metacubexd.mxserver || exit $$?; \
+			echo "service: stopped and unloaded the existing launchd agent"; \
+		fi; \
+	fi
 	$(SUDO) install -d $(DESTDIR)$(PREFIX)/bin
 	$(SUDO) install -d $(DESTDIR)$(STATE_DIR)/data $(DESTDIR)$(STATE_DIR)/profiles
 	@if [ "$(UNAME_S)" = "Darwin" ]; then $(SUDO) chown -R $(TARGET_USER) $(DESTDIR)$(STATE_DIR); fi
@@ -131,7 +137,8 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 		if [ "$$(id -u)" = "0" ]; then chown $(TARGET_USER) $(DESTDIR)$(AGENT_DIR)/com.metacubexd.mxserver.plist; fi; \
 		$(SUDO) chown -R $(TARGET_USER) $(DESTDIR)$(STATE_DIR); \
 		if [ -n "$(DESTDIR)" ]; then echo "service: staged launchd agent plist under $(DESTDIR)$(AGENT_DIR) (DESTDIR set, nothing loaded)"; \
-		else echo "service: launchd agent installed for user $(TARGET_USER) - start with: launchctl bootstrap gui/$(TARGET_UID) $(AGENT_DIR)/com.metacubexd.mxserver.plist"; \
+		else launchctl bootstrap gui/$(TARGET_UID) "$(AGENT_DIR)/com.metacubexd.mxserver.plist" || exit $$?; \
+		echo "service: launchd agent installed and loaded for user $(TARGET_USER)"; \
 		echo "         restart: launchctl kickstart -k gui/$(TARGET_UID)/com.metacubexd.mxserver | stop: launchctl bootout gui/$(TARGET_UID)/com.metacubexd.mxserver"; fi; \
 	elif [ -n "$(DESTDIR)" ]; then \
 		install -d $(DESTDIR)/etc/systemd/system $(DESTDIR)/etc/init.d; \

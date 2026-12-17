@@ -294,15 +294,15 @@ function confirmEdit(id: number) {
     </div>
 
     <!-- Add form -->
-    <div class="flex shrink-0 flex-wrap items-center gap-2">
+    <div class="flex shrink-0 flex-nowrap items-center gap-2">
       <ExtendRuleTypeSelect
         v-model="draft.type"
-        class="w-full sm:w-[34rem]"
+        class="w-72 min-w-0 shrink"
         :label="t('type')"
       />
       <input
         v-model="draft.content"
-        class="input input-sm input-bordered min-w-40 flex-1 font-mono text-xs"
+        class="input input-sm input-bordered min-w-0 flex-1 font-mono text-xs"
         :disabled="draft.type === 'MATCH'"
         :placeholder="t('extendRuleContent')"
         :aria-label="t('extendRuleContent')"
@@ -311,7 +311,7 @@ function confirmEdit(id: number) {
       />
       <input
         v-model="draft.policy"
-        class="input input-sm input-bordered w-44 font-mono text-xs"
+        class="input input-sm input-bordered w-40 min-w-0 shrink font-mono text-xs"
         :list="datalistId"
         :placeholder="t('policy')"
         :aria-label="t('policy')"
@@ -320,14 +320,14 @@ function confirmEdit(id: number) {
       />
       <input
         v-model="draft.extra"
-        class="input input-sm input-bordered w-32 font-mono text-xs"
+        class="input input-sm input-bordered w-28 min-w-0 shrink font-mono text-xs"
         placeholder="no-resolve"
         :aria-label="t('extendRuleOptions')"
         spellcheck="false"
         @keyup.enter="addRule"
       />
       <button
-        class="btn btn-sm btn-primary"
+        class="btn btn-sm btn-primary shrink-0 whitespace-nowrap"
         :disabled="!draftComplete"
         @click="addRule"
       >
@@ -381,12 +381,12 @@ function confirmEdit(id: number) {
                 <ExtendRuleTypeSelect
                   v-model="editBuf.type"
                   :options="editTypeOptions"
-                  class="min-w-40 flex-1"
+                  class="w-72 min-w-0 shrink"
                   :label="t('type')"
                 />
                 <input
                   v-model="editBuf.content"
-                  class="input input-sm input-bordered min-w-40 flex-1 font-mono text-xs"
+                  class="input input-sm input-bordered min-w-0 flex-1 font-mono text-xs"
                   :disabled="editBuf.type === 'MATCH'"
                   :placeholder="t('extendRuleContent')"
                   :aria-label="t('extendRuleContent')"

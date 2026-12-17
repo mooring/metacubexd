@@ -4,7 +4,7 @@ import type { ProfileMeta } from '~/types/control'
 import {
   IconBraces,
   IconCopy,
-  IconEdit,
+  IconCursorText,
   IconLayersIntersect,
   IconPencil,
   IconPlayerPlay,
@@ -304,7 +304,7 @@ const onUpdateInterval = (p: ProfileMeta, event: Event) => {
 const onDuplicate = (p: ProfileMeta) =>
   withBusy(`duplicate:${p.id}`, async () => {
     try {
-      await duplicate(p.id, `${p.name} copy`)
+      await duplicate(p.id, `${p.name}-copy`)
     } catch (e) {
       notifyError(e)
     }
@@ -504,6 +504,8 @@ const onRenameSubmit = () => {
               v-if="hasFeature('visual-config-editor')"
               class="btn-primary btn-xs"
               :icon="IconBraces"
+              :title="t('visualEditor')"
+              :aria-label="t('visualEditor')"
               @click="router.push(`/profiles/${p.id}/edit`)"
             >
               {{ t('visualEditor') }}
@@ -511,6 +513,8 @@ const onRenameSubmit = () => {
             <Button
               class="btn-xs"
               :icon="IconPencil"
+              :title="t('profilesEdit')"
+              :aria-label="t('profilesEdit')"
               :loading="isBusy(`edit:${p.id}`)"
               @click="openEditor(p.id, p.name)"
             >
@@ -547,7 +551,9 @@ const onRenameSubmit = () => {
             </Button>
             <Button
               class="btn-xs"
-              :icon="IconEdit"
+              :icon="IconCursorText"
+              :title="t('profilesRename')"
+              :aria-label="t('profilesRename')"
               :loading="isBusy(`rename:${p.id}`)"
               @click="onRename(p)"
             >
@@ -904,7 +910,7 @@ const onRenameSubmit = () => {
          list flexes inside it, no dialog/page scrollbar. -->
     <Modal
       ref="extendModalRef"
-      size="xl"
+      size="full"
       :title="
         extendProfile
           ? t('extendProfileTitle', { name: extendProfile.name })
@@ -915,7 +921,7 @@ const onRenameSubmit = () => {
         <IconLayersIntersect />
       </template>
 
-      <div v-if="extendProfile" class="h-[72vh]">
+      <div v-if="extendProfile" class="h-[76vh]">
         <ExtendEditor
           :key="extendProfile.id"
           :profile-name="extendProfile.name"
@@ -929,7 +935,7 @@ const onRenameSubmit = () => {
 
     <Modal ref="renameModalRef" :title="t('profilesRename')">
       <template #icon>
-        <IconEdit />
+        <IconCursorText />
       </template>
 
       <div class="flex flex-col gap-4">

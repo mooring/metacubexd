@@ -213,7 +213,7 @@ func (s *Server) handleDuplicateProfile(w http.ResponseWriter, r *http.Request) 
 		Name string `json:"name"`
 	}
 	json.NewDecoder(r.Body).Decode(&req) //nolint:errcheck — body is optional
-	base := req.Name
+	base := strings.ReplaceAll(strings.TrimSpace(req.Name), " ", "-")
 	if base == "" {
 		base = name + "-copy"
 	}

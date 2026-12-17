@@ -3,7 +3,7 @@ import { IconX } from '@tabler/icons-vue'
 
 interface Props {
   title?: string
-  size?: 'md' | 'xl'
+  size?: 'md' | 'xl' | 'full'
   beforeClose?: () => boolean
 }
 
@@ -74,7 +74,11 @@ function requestClose() {
 }
 
 const modalSizeClass = computed(() =>
-  props.size === 'xl' ? 'max-w-6xl' : 'max-w-2xl',
+  props.size === 'full'
+    ? 'max-w-[92vw]'
+    : props.size === 'xl'
+      ? 'max-w-6xl'
+      : 'max-w-2xl',
 )
 
 defineExpose({ open, close })

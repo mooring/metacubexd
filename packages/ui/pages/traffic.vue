@@ -386,9 +386,11 @@ const currentViewLabel = computed(
       </div>
     </div>
 
-    <!-- Main Workspace (Internal Scroll) -->
-    <div class="min-h-0 flex-1 overflow-y-auto pr-1">
-      <div class="flex flex-col gap-4">
+    <!-- Main Workspace: always exactly the remaining window height.
+         Rankings/chart row and details table flex with window resize;
+         no fixed heights and no page scrollbar at any window size. -->
+    <div class="min-h-0 flex-1 overflow-hidden pr-1">
+      <div class="flex h-full flex-col gap-4">
         <!-- Summary Cards -->
         <div class="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
           <div
@@ -480,10 +482,10 @@ const currentViewLabel = computed(
 
         <!-- Row 1: Rankings & Trend Chart -->
         <div
-          class="grid h-auto shrink-0 grid-cols-1 gap-4 xl:h-[320px] xl:grid-cols-4"
+          class="grid min-h-0 flex-[0_1_320px] grid-cols-1 grid-rows-2 gap-4 xl:grid-cols-4 xl:grid-rows-1"
         >
           <div
-            class="animate-fade-slide-in col-span-1 min-h-[300px] w-full overflow-hidden rounded-xl border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-base-200 p-4 shadow-sm transition-all duration-200 [animation-delay:250ms] hover:border-[color-mix(in_oklab,var(--color-base-content)_20%,transparent)] xl:h-full"
+            class="animate-fade-slide-in col-span-1 h-full min-h-0 w-full overflow-hidden rounded-xl border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-base-200 p-4 shadow-sm transition-all duration-200 [animation-delay:250ms] hover:border-[color-mix(in_oklab,var(--color-base-content)_20%,transparent)]"
           >
             <TrafficRankings
               :title="currentViewLabel"
@@ -497,7 +499,7 @@ const currentViewLabel = computed(
           </div>
 
           <div
-            class="animate-fade-slide-in col-span-1 min-h-[320px] min-w-0 overflow-hidden rounded-xl border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-base-200 p-2 shadow-sm transition-all duration-200 [animation-delay:300ms] hover:border-[color-mix(in_oklab,var(--color-base-content)_20%,transparent)] xl:col-span-3 xl:h-full"
+            class="animate-fade-slide-in col-span-1 h-full min-h-0 min-w-0 overflow-hidden rounded-xl border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-base-200 p-2 shadow-sm transition-all duration-200 [animation-delay:300ms] hover:border-[color-mix(in_oklab,var(--color-base-content)_20%,transparent)] xl:col-span-3"
           >
             <TrafficTrendChart
               :data="trendData"
@@ -508,8 +510,10 @@ const currentViewLabel = computed(
           </div>
         </div>
 
-        <!-- Row 3: Full-width Detail Table -->
-        <div class="animate-fade-slide-in [animation-delay:350ms]">
+        <!-- Row 3: Full-width Detail Table, fills the leftover height -->
+        <div
+          class="animate-fade-slide-in flex min-h-0 flex-[1_1_320px] [animation-delay:350ms]"
+        >
           <TrafficDetailsTable
             v-if="selectedRow"
             :selected-row="selectedRow"

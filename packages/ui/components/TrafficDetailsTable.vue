@@ -136,7 +136,7 @@ watch(
 
 <template>
   <div
-    class="relative flex h-[600px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-base-200/50 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-primary)_20%,transparent),0_4px_24px_-4px_color-mix(in_oklab,var(--color-primary)_10%,transparent)] backdrop-blur-[4px] transition-all duration-300 hover:border-primary/30 hover:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-primary)_30%,transparent),0_8px_32px_-4px_color-mix(in_oklab,var(--color-primary)_10%,transparent)]"
+    class="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl border border-[color-mix(in_oklab,var(--color-base-content)_10%,transparent)] bg-base-200/50 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-primary)_20%,transparent),0_4px_24px_-4px_color-mix(in_oklab,var(--color-primary)_10%,transparent)] backdrop-blur-[4px] transition-all duration-300 hover:border-primary/30 hover:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-primary)_30%,transparent),0_8px_32px_-4px_color-mix(in_oklab,var(--color-primary)_10%,transparent)]"
   >
     <!-- Card Header -->
     <div

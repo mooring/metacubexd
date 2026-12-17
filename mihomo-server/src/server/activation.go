@@ -87,7 +87,7 @@ rules: []
 // data/config.yaml (validated, atomically swapped; the .bak rollback
 // copy is not rotated — activation owns it).
 func (s *Server) renderBootstrap() error {
-	out, err := render.RenderContent([]byte(bootstrapProfile), nil, extend.Config{}, autoswitch.Config{}, overrides.Load(s.cfg.DataDir), s.cfg.APIAddr, s.cfg.Secret)
+	out, err := render.RenderContent([]byte(bootstrapProfile), nil, extend.Config{}, extend.Config{}, autoswitch.Config{}, overrides.Load(s.cfg.DataDir), s.cfg.APIAddr, s.cfg.Secret)
 	if err != nil {
 		log.Printf("render bootstrap: %v", err)
 		return err

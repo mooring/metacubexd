@@ -65,6 +65,7 @@ export type ControlFeature =
   | 'visual-config-editor'
   | 'tun'
   | 'extend'
+  | 'profile-extend'
   | 'autoswitch'
   | 'root-kernel'
   | 'ui-update'
@@ -295,12 +296,14 @@ export interface RootKernelStatus {
   }
 }
 
-// GET/PUT /api/control/extend (capability-gated 'extend'). The global
-// rules extend, in Clash Verge's shape: prepend rules run before a
+// GET/PUT /api/control/extend (capability-gated 'extend') and
+// GET/PUT /api/control/profiles/{name}/extend ('profile-extend').
+// A rules extend in Clash Verge's shape: prepend rules run before a
 // profile's own rules, append rules after them, and delete removes
-// exact-matching rules from the profile's list. One global extend
-// applies to every profile at render time. PUT echoes the saved
-// extend and re-applies the active profile.
+// exact-matching rules from the profile's list. The global extend
+// applies to every profile; a profile's own extend outranks it
+// (profile prepend/append match before the global ones). PUT echoes
+// the saved extend and re-applies the active profile when affected.
 export interface ExtendConfig {
   prepend: string[]
   append: string[]

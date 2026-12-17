@@ -10,10 +10,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config is the global rules extend, in the shape Clash Verge
-// uses: prepend rules run before everything, append rules after
-// everything, and delete removes exact-matching rules from a
-// profile's own list. One global file applies to EVERY profile at
+// Config is a rules extend, in the shape Clash Verge uses: prepend
+// rules run before a profile's own rules, append rules after them,
+// and delete removes exact-matching rules from the profile's list.
+// There is one global extend (applies to EVERY profile) plus an
+// optional per-profile extend, which outranks the global one at
 // render time; the stored profiles are never modified.
 type Config struct {
 	Prepend []string `yaml:"prepend" json:"prepend"`
@@ -23,6 +24,13 @@ type Config struct {
 
 func Path(dataDir string) string {
 	return filepath.Join(dataDir, "extend.yaml")
+}
+
+// ProfilePath is one profile's own extend file, next to the profile
+// like its .rules/.meta.json sidecars. No .yaml suffix: the profile
+// store lists *.yaml/*.yml as profiles, and this is not one.
+func ProfilePath(profilesDir, name string) string {
+	return filepath.Join(profilesDir, name+".extend")
 }
 
 // loadExtend reads the global extend file. A missing file is an empty
@@ -73,14 +81,21 @@ func ProfileTargetNames(content []byte) map[string]bool {
 }
 
 func Load(dataDir string) Config {
+	return LoadFile(Path(dataDir))
+}
+
+// LoadFile reads one extend file (global or per-profile). A missing
+// file is an empty extend; a malformed one is logged and ignored so
+// a bad edit cannot take profile activation down with it.
+func LoadFile(path string) Config {
 	ext := Config{Prepend: []string{}, Append: []string{}, Delete: []string{}}
-	b, err := os.ReadFile(Path(dataDir))
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return ext
 	}
 	var parsed Config
 	if err := yaml.Unmarshal(b, &parsed); err != nil {
-		log.Printf("extend: ignoring malformed %s: %v", Path(dataDir), err)
+		log.Printf("extend: ignoring malformed %s: %v", path, err)
 		return ext
 	}
 	if parsed.Prepend != nil {
@@ -105,11 +120,16 @@ func CleanRules(in []string) []string {
 	return out
 }
 
-// Save writes the extend file (the handler validates first).
+// Save writes the global extend file (the handler validates first).
 func Save(dataDir string, cfg Config) error {
+	return SaveFile(Path(dataDir), cfg)
+}
+
+// SaveFile writes one extend file (the handler validates first).
+func SaveFile(path string, cfg Config) error {
 	b, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(Path(dataDir), b, 0o644)
+	return os.WriteFile(path, b, 0o644)
 }

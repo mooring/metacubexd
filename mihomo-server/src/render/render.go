@@ -28,7 +28,7 @@ func BuildConfig(store *profiles.Store, dataDir, apiAddr, secret, name string) (
 	if err != nil {
 		return nil, err
 	}
-	out, err := RenderContent(raw, store.ReadOverrides(name), extend.Load(dataDir), autoswitch.Load(dataDir), overrides.Load(dataDir), apiAddr, secret)
+	out, err := RenderContent(raw, store.ReadOverrides(name), extend.Load(dataDir), extend.LoadFile(store.ExtendPath(name)), autoswitch.Load(dataDir), overrides.Load(dataDir), apiAddr, secret)
 	if err != nil {
 		return nil, fmt.Errorf("profile %s: %w", name, err)
 	}
@@ -37,7 +37,7 @@ func BuildConfig(store *profiles.Store, dataDir, apiAddr, secret, name string) (
 
 // renderContent injects the controller address/secret into a config
 // document and prepends any override rules.
-func RenderContent(raw []byte, ruleOverrides []string, ext extend.Config, asw autoswitch.Config, cfgOverrides map[string]any, apiAddr, secret string) ([]byte, error) {
+func RenderContent(raw []byte, ruleOverrides []string, ext, profileExt extend.Config, asw autoswitch.Config, cfgOverrides map[string]any, apiAddr, secret string) ([]byte, error) {
 	doc, err := util.ParseDoc(raw)
 	if err != nil {
 		return nil, err
@@ -61,20 +61,29 @@ func RenderContent(raw []byte, ruleOverrides []string, ext extend.Config, asw au
 	util.MapSet(root, "secret", util.StrNode(secret))
 	ApplyDefaults(root)
 
-	// Compose the final rule list: global extend prepend, per-profile
-	// override rules, the profile's own rules (minus the extend's
-	// delete list, exact string match), global extend append.
-	if len(ruleOverrides) > 0 || len(ext.Prepend) > 0 || len(ext.Append) > 0 || len(ext.Delete) > 0 {
+	// Compose the final rule list. The per-profile extend outranks
+	// the global extend: profile prepend, global prepend, per-profile
+	// override rules, the profile's own rules (minus both extends'
+	// delete lists, exact string match), profile append, global
+	// append. Earlier = matched first = higher priority.
+	if len(ruleOverrides) > 0 || len(ext.Prepend) > 0 || len(ext.Append) > 0 || len(ext.Delete) > 0 ||
+		len(profileExt.Prepend) > 0 || len(profileExt.Append) > 0 || len(profileExt.Delete) > 0 {
 		rules := util.MapGet(root, "rules")
 		if rules == nil || rules.Kind != yaml.SequenceNode {
 			rules = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 			util.MapSet(root, "rules", rules)
 		}
-		del := make(map[string]bool, len(ext.Delete))
+		del := make(map[string]bool, len(ext.Delete)+len(profileExt.Delete))
 		for _, d := range ext.Delete {
 			del[strings.TrimSpace(d)] = true
 		}
-		nodes := make([]*yaml.Node, 0, len(ext.Prepend)+len(ruleOverrides)+len(rules.Content)+len(ext.Append))
+		for _, d := range profileExt.Delete {
+			del[strings.TrimSpace(d)] = true
+		}
+		nodes := make([]*yaml.Node, 0, len(profileExt.Prepend)+len(ext.Prepend)+len(ruleOverrides)+len(rules.Content)+len(profileExt.Append)+len(ext.Append))
+		for _, r := range profileExt.Prepend {
+			nodes = append(nodes, util.StrNode(r))
+		}
 		for _, r := range ext.Prepend {
 			nodes = append(nodes, util.StrNode(r))
 		}
@@ -86,6 +95,9 @@ func RenderContent(raw []byte, ruleOverrides []string, ext extend.Config, asw au
 				continue
 			}
 			nodes = append(nodes, rn)
+		}
+		for _, r := range profileExt.Append {
+			nodes = append(nodes, util.StrNode(r))
 		}
 		for _, r := range ext.Append {
 			nodes = append(nodes, util.StrNode(r))

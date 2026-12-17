@@ -95,7 +95,7 @@ func (s *Server) kernelState() kernelState {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "autoswitch", "ui-update"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "profile-extend", "autoswitch", "ui-update"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -185,6 +185,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/control/tun/uninstall", s.handleTunUninstall)
 	mux.HandleFunc("GET /api/control/extend", s.handleGetExtend)
 	mux.HandleFunc("PUT /api/control/extend", s.handleSetExtend)
+	mux.HandleFunc("GET /api/control/profiles/{name}/extend", s.handleGetProfileExtend)
+	mux.HandleFunc("PUT /api/control/profiles/{name}/extend", s.handleSetProfileExtend)
 	mux.HandleFunc("GET /api/control/autoswitch", s.handleGetAutoSwitch)
 	mux.HandleFunc("PUT /api/control/autoswitch", s.handleSetAutoSwitch)
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mxserver/src/autoswitch"
 	"mxserver/src/extend"
+	"mxserver/src/profiles"
 	"mxserver/src/util"
 	"net/http"
 	"os"
@@ -56,6 +57,73 @@ func (s *Server) handleSetExtend(w http.ResponseWriter, r *http.Request) {
 	// (hot reload when possible). A validation failure is reported —
 	// the extend stays saved so the offending rule can be fixed.
 	if name := s.profiles.ActiveName(); name != "" {
+		if err := s.activateRendered(name, false, false); err != nil {
+			util.WriteErr(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+	}
+	util.WriteJSON(w, http.StatusOK, ext)
+}
+
+// Per-profile extend: same {prepend, append, delete} shape as the
+// global extend, stored next to the profile and outranking the
+// global lists at render. Saving the ACTIVE profile's extend
+// re-applies it at once (hot reload), like the global save.
+func (s *Server) profileExtendName(w http.ResponseWriter, r *http.Request) (string, bool) {
+	name, err := profiles.SanitizeName(r.PathValue("name"))
+	if err != nil {
+		util.WriteErr(w, http.StatusBadRequest, err)
+		return "", false
+	}
+	if _, err := os.Stat(s.profiles.Path(name)); err != nil {
+		util.WriteErr(w, http.StatusNotFound, fmt.Errorf("no such profile: %s", name))
+		return "", false
+	}
+	return name, true
+}
+
+func (s *Server) handleGetProfileExtend(w http.ResponseWriter, r *http.Request) {
+	name, ok := s.profileExtendName(w, r)
+	if !ok {
+		return
+	}
+	util.WriteJSON(w, http.StatusOK, extend.LoadFile(s.profiles.ExtendPath(name)))
+}
+
+func (s *Server) handleSetProfileExtend(w http.ResponseWriter, r *http.Request) {
+	name, ok := s.profileExtendName(w, r)
+	if !ok {
+		return
+	}
+	var req extend.Config
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		util.WriteErr(w, http.StatusBadRequest, err)
+		return
+	}
+	ext := extend.Config{
+		Prepend: extend.CleanRules(req.Prepend),
+		Append:  extend.CleanRules(req.Append),
+		Delete:  extend.CleanRules(req.Delete),
+	}
+	// Validate targets against THIS profile before saving, whether
+	// or not it is active — a bad target would fail every later
+	// activation of the profile.
+	if content, err := os.ReadFile(s.profiles.Path(name)); err == nil {
+		names := extend.ProfileTargetNames(content)
+		for _, line := range append(append([]string{}, ext.Prepend...), ext.Append...) {
+			if t := extend.RuleTarget(line); t != "" && !names[t] {
+				util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("extend rule %q targets %q, which profile %q does not define — extend not saved", line, t, name))
+				return
+			}
+		}
+	}
+	if err := extend.SaveFile(s.profiles.ExtendPath(name), ext); err != nil {
+		util.WriteErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Changed extend goes live immediately when it is the active
+	// profile; an inactive profile picks it up at activation.
+	if s.profiles.ActiveName() == name {
 		if err := s.activateRendered(name, false, false); err != nil {
 			util.WriteErr(w, http.StatusUnprocessableEntity, err)
 			return

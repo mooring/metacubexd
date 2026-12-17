@@ -169,9 +169,10 @@ func (s *Server) updateProfileJSON(w http.ResponseWriter, r *http.Request, name 
 			util.WriteErr(w, http.StatusConflict, fmt.Errorf("profile %s already exists", newName))
 			return
 		}
-		os.Rename(s.profiles.Path(name), s.profiles.Path(newName))           //nolint:errcheck
-		os.Rename(s.profiles.MetaPath(name), s.profiles.MetaPath(newName))   //nolint:errcheck
-		os.Rename(s.profiles.RulesPath(name), s.profiles.RulesPath(newName)) //nolint:errcheck
+		os.Rename(s.profiles.Path(name), s.profiles.Path(newName))             //nolint:errcheck
+		os.Rename(s.profiles.MetaPath(name), s.profiles.MetaPath(newName))     //nolint:errcheck
+		os.Rename(s.profiles.RulesPath(name), s.profiles.RulesPath(newName))   //nolint:errcheck
+		os.Rename(s.profiles.ExtendPath(name), s.profiles.ExtendPath(newName)) //nolint:errcheck
 		if s.profiles.ActiveName() == name {
 			os.WriteFile(filepath.Join(s.cfg.DataDir, "active.txt"), []byte(newName+"\n"), 0o644) //nolint:errcheck
 		}
@@ -192,6 +193,7 @@ func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	os.Remove(s.profiles.Path(name))
 	os.Remove(s.profiles.RulesPath(name))
+	os.Remove(s.profiles.ExtendPath(name))
 	os.Remove(s.profiles.MetaPath(name))
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -233,6 +235,9 @@ func (s *Server) handleDuplicateProfile(w http.ResponseWriter, r *http.Request) 
 	}
 	if rules, err := os.ReadFile(s.profiles.RulesPath(name)); err == nil {
 		os.WriteFile(s.profiles.RulesPath(target), rules, 0o644) //nolint:errcheck
+	}
+	if ext, err := os.ReadFile(s.profiles.ExtendPath(name)); err == nil {
+		os.WriteFile(s.profiles.ExtendPath(target), ext, 0o644) //nolint:errcheck
 	}
 	util.WriteJSON(w, http.StatusOK, s.profiles.Meta(target))
 }
@@ -532,7 +537,7 @@ func (s *Server) handleKernelRollback(w http.ResponseWriter, r *http.Request) {
 // handleKernelRecover resets the running config to a minimal direct-only
 // one — the last-resort escape hatch when even the backup is bad.
 func (s *Server) handleKernelRecover(w http.ResponseWriter, r *http.Request) {
-	out, err := render.RenderContent([]byte(minimalProfile), nil, extend.Config{}, autoswitch.Config{}, map[string]any{}, s.cfg.APIAddr, s.cfg.Secret)
+	out, err := render.RenderContent([]byte(minimalProfile), nil, extend.Config{}, extend.Config{}, autoswitch.Config{}, map[string]any{}, s.cfg.APIAddr, s.cfg.Secret)
 	if err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return

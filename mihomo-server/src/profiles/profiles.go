@@ -44,6 +44,11 @@ func (st *Store) RulesPath(name string) string {
 	return filepath.Join(st.ProfilesDir, name+".rules")
 }
 
+// ExtendPath is the profile's own rules extend (see extend.ProfilePath).
+func (st *Store) ExtendPath(name string) string {
+	return filepath.Join(st.ProfilesDir, name+".extend")
+}
+
 func (st *Store) ActiveName() string {
 	b, err := os.ReadFile(filepath.Join(st.DataDir, "active.txt"))
 	if err != nil {

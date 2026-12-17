@@ -5,6 +5,7 @@ import {
   IconBraces,
   IconCopy,
   IconEdit,
+  IconLayersIntersect,
   IconPencil,
   IconPlayerPlay,
   IconPlus,
@@ -364,6 +365,18 @@ const onRename = (p: ProfileMeta) => {
   renameModalRef.value?.open()
 }
 
+// Per-profile rules extend: the Extend editor as a dialog, opened
+// from the Extend button next to Edit on each profile card. The
+// editor remounts per profile (key) so it loads that profile's
+// lists; its rules outrank the global extend at render.
+const extendModalRef = ref<{ open: () => void; close: () => void } | null>(null)
+const extendProfile = ref<ProfileMeta | null>(null)
+
+const onExtend = (p: ProfileMeta) => {
+  extendProfile.value = p
+  extendModalRef.value?.open()
+}
+
 const onRenameSubmit = () => {
   const id = renameId.value
   const name = renameName.value.trim()
@@ -502,6 +515,16 @@ const onRenameSubmit = () => {
               @click="openEditor(p.id, p.name)"
             >
               {{ t('profilesEdit') }}
+            </Button>
+            <Button
+              v-if="hasFeature('profile-extend')"
+              class="btn-xs"
+              :icon="IconLayersIntersect"
+              :title="t('profileExtend')"
+              :aria-label="t('profileExtend')"
+              @click="onExtend(p)"
+            >
+              {{ t('profileExtend') }}
             </Button>
             <Button
               v-if="p.type === 'remote'"
@@ -874,6 +897,33 @@ const onRenameSubmit = () => {
             {{ t('profilesShareCopy') }}
           </Button>
         </div>
+      </div>
+    </Modal>
+
+    <!-- Per-profile Extend editor dialog: fixed height so the rule
+         list flexes inside it, no dialog/page scrollbar. -->
+    <Modal
+      ref="extendModalRef"
+      size="xl"
+      :title="
+        extendProfile
+          ? t('extendProfileTitle', { name: extendProfile.name })
+          : t('profileExtend')
+      "
+    >
+      <template #icon>
+        <IconLayersIntersect />
+      </template>
+
+      <div v-if="extendProfile" class="h-[72vh]">
+        <ExtendEditor
+          :key="extendProfile.id"
+          :profile-name="extendProfile.name"
+          :title="t('profileExtend')"
+          :description="
+            t('extendProfileDescription', { name: extendProfile.name })
+          "
+        />
       </div>
     </Modal>
 

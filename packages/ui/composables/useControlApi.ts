@@ -279,6 +279,19 @@ export function useControlApi() {
     setExtend: (body: ExtendConfig) =>
       client.put('extend', { json: body }).json<ExtendConfig>(),
 
+    // Per-profile rules extend (capability-gated 'profile-extend'):
+    // same shape as the global extend, stored per profile and
+    // outranking the global lists at render. PUT re-applies the
+    // profile at once when it is the active one.
+    getProfileExtend: (name: string) =>
+      client
+        .get(`profiles/${encodeURIComponent(name)}/extend`)
+        .json<ExtendConfig>(),
+    setProfileExtend: (name: string, body: ExtendConfig) =>
+      client
+        .put(`profiles/${encodeURIComponent(name)}/extend`, { json: body })
+        .json<ExtendConfig>(),
+
     // Per-group keyword auto-switch (capability-gated 'autoswitch').
     // GET reads the saved { groups } map; PUT saves it and re-applies
     // the active profile, echoing the saved config.

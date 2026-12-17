@@ -263,11 +263,11 @@ function confirmEdit(id: number) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center">
-      <label class="text-sm font-medium">{{ title }}</label>
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
+    <div class="flex shrink-0 items-center">
+      <label class="shrink-0 text-sm font-medium">{{ title }}</label>
       <label
-        class="input input-sm input-bordered ml-[2em] flex w-52 items-center gap-1.5"
+        class="input input-sm input-bordered ml-[2em] flex min-w-0 flex-1 items-center gap-1.5"
       >
         <IconSearch :size="14" class="shrink-0 opacity-50" />
         <input
@@ -287,10 +287,14 @@ function confirmEdit(id: number) {
           <IconX :size="14" />
         </button>
       </label>
+      <!-- Search flexes to fill the gap; page actions (Save) at the right. -->
+      <div class="shrink-0 pl-2">
+        <slot name="actions" />
+      </div>
     </div>
 
     <!-- Add form -->
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex shrink-0 flex-wrap items-center gap-2">
       <ExtendRuleTypeSelect
         v-model="draft.type"
         class="w-full sm:w-[34rem]"
@@ -344,9 +348,9 @@ function confirmEdit(id: number) {
     </p>
     <div
       v-else
-      class="overflow-x-auto rounded-box border border-base-content/10"
+      class="min-h-0 flex-1 overflow-auto rounded-box border border-base-content/10"
     >
-      <table class="table table-sm w-full">
+      <table class="table-pin-rows table table-sm w-full">
         <thead>
           <tr>
             <th v-for="col in sortColumns" :key="col.key">
@@ -529,7 +533,7 @@ function confirmEdit(id: number) {
     <!-- Pagination (client-side, over the visible rows) -->
     <div
       v-if="showPagination"
-      class="flex flex-wrap items-center gap-1.5"
+      class="flex shrink-0 flex-wrap items-center gap-1.5"
     >
       <button
         class="btn btn-xs"

@@ -201,10 +201,9 @@ async function onSave() {
 </script>
 
 <template>
-  <!-- shrink-0 on children: with more than a page of rules the flex
-     column otherwise compresses the header (hiding the description's
-     More entry), tabs and Save instead of scrolling. -->
-  <div class="flex h-full flex-col gap-6 overflow-y-auto p-2 [&>*]:shrink-0">
+  <!-- Exactly window height at any size: header/tabs fixed, the rule
+     list flexes and scrolls internally; no whole-page scrollbar. -->
+  <div class="flex h-full flex-col gap-4 overflow-hidden p-2">
     <div
       v-if="!ready || !hasFeature('extend') || loading"
       class="flex h-64 items-center justify-center"
@@ -213,7 +212,7 @@ async function onSave() {
     </div>
 
     <template v-else>
-      <div class="flex items-start justify-between gap-2">
+      <div class="flex shrink-0 items-start justify-between gap-2">
         <div class="flex flex-col gap-1">
           <h1 class="text-xl font-semibold">{{ t('extend') }}</h1>
           <p class="text-sm opacity-60">
@@ -290,7 +289,7 @@ async function onSave() {
         </form>
       </dialog>
 
-      <div class="join">
+      <div class="join shrink-0">
         <button
           v-for="tab in extendTabs"
           :key="tab.key"
@@ -310,7 +309,18 @@ async function onSave() {
           :title="t('extendPrepend')"
           :policies="policies"
           datalist-id="extend-prepend-policies"
-        />
+        >
+          <template #actions>
+            <button
+              class="btn btn-primary btn-sm"
+              :disabled="saving"
+              @click="onSave"
+            >
+              <span v-if="saving" class="loading loading-spinner loading-sm" />
+              {{ t('save') }}
+            </button>
+          </template>
+        </ExtendRulesSection>
 
         <ExtendRulesSection
           v-else-if="activeTab === 'append'"
@@ -318,7 +328,18 @@ async function onSave() {
           :title="t('extendAppend')"
           :policies="policies"
           datalist-id="extend-append-policies"
-        />
+        >
+          <template #actions>
+            <button
+              class="btn btn-primary btn-sm"
+              :disabled="saving"
+              @click="onSave"
+            >
+              <span v-if="saving" class="loading loading-spinner loading-sm" />
+              {{ t('save') }}
+            </button>
+          </template>
+        </ExtendRulesSection>
 
         <ExtendRulesSection
           v-else
@@ -326,7 +347,18 @@ async function onSave() {
           :title="t('extendDelete')"
           :policies="policies"
           datalist-id="extend-delete-policies"
-        />
+        >
+          <template #actions>
+            <button
+              class="btn btn-primary btn-sm"
+              :disabled="saving"
+              @click="onSave"
+            >
+              <span v-if="saving" class="loading loading-spinner loading-sm" />
+              {{ t('save') }}
+            </button>
+          </template>
+        </ExtendRulesSection>
       </template>
 
       <template v-else>
@@ -334,14 +366,23 @@ async function onSave() {
           v-for="sec in textSections"
           v-show="activeTab === sec.key"
           :key="sec.key"
-          class="flex flex-col gap-2"
+          class="flex min-h-0 flex-1 flex-col gap-2"
         >
-          <label class="text-sm font-medium">{{ sec.title }}</label>
-          <div class="relative">
+          <div class="flex shrink-0 items-center justify-between gap-2">
+            <label class="text-sm font-medium">{{ sec.title }}</label>
+            <button
+              class="btn btn-primary btn-sm"
+              :disabled="saving"
+              @click="onSave"
+            >
+              <span v-if="saving" class="loading loading-spinner loading-sm" />
+              {{ t('save') }}
+            </button>
+          </div>
+          <div class="relative min-h-0 flex-1">
             <textarea
               :value="sectionText(sec.key)"
-              class="textarea textarea-bordered w-full font-mono text-xs"
-              :rows="sec.rows"
+              class="textarea textarea-bordered h-full w-full resize-none font-mono text-xs"
               spellcheck="false"
               @input="
                 setSectionText(
@@ -366,16 +407,6 @@ async function onSave() {
         </div>
       </template>
 
-      <div>
-        <button
-          class="btn btn-primary"
-          :disabled="saving"
-          @click="onSave"
-        >
-          <span v-if="saving" class="loading loading-spinner loading-sm" />
-          {{ t('save') }}
-        </button>
-      </div>
     </template>
 
     <ExtendGeoSearch ref="geoSearchRef" />

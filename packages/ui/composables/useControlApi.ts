@@ -37,6 +37,9 @@ const PROFILE_SUBSCRIPTION_TIMEOUT = 45_000
 const PROFILE_VALIDATE_TIMEOUT = 330_000
 const PROFILE_ACTIVATE_TIMEOUT = 360_000
 const PROFILE_REFRESH_AND_ACTIVATE_TIMEOUT = 390_000
+// Kernel switch downloads a release binary from GitHub (mirrors included)
+// and restarts the kernel, so it needs the download-sized budget too — the
+// client's 15s default turned every slow mirror into a "Request timed out".
 
 export interface ControlConfig {
   base: string
@@ -316,7 +319,8 @@ export function useControlApi() {
     // GET reports { supported, enabled, installed } plus the exact
     // sudoers specification and install commands for the spec dialog;
     // POST { enabled } flips the mode and echoes the same shape.
-    getRootKernel: () => client.get('kernel/root-helper').json<RootKernelStatus>(),
+    getRootKernel: () =>
+      client.get('kernel/root-helper').json<RootKernelStatus>(),
     setRootKernel: (enabled: boolean) =>
       client
         .post('kernel/root-helper', { json: { enabled } })

@@ -21,7 +21,10 @@ server”功能集，无需 TypeScript 工程：
     重载/重启后仍保留
   - **关键词 + 协议自动切换** — 每组自动选节点，范围精确等于
     仪表盘过滤出的子集
-  - **内核版本管理** — 在仪表盘按平台下载/切换 mihomo 版本
+  - **内核版本管理** — 在仪表盘按平台下载/切换 mihomo 版本。
+    官方 linux/darwin amd64 包要求 x86-64-v3（AVX2/FMA），老 CPU 上
+    切换会被直接拒绝并说明原因；这类机器请手动放一份
+    `mihomo-linux-amd64-compatible-<版本>.gz` 解压出的二进制
   - **UI 原地更新** — fork UI 包来自 GitHub Releases，运行中替换
     （见下方“更新”）
 
@@ -106,29 +109,29 @@ bootstrap）在内核启动前都会把 `config.yaml` 的
 
 除 health 外，所有端点都需要 `Authorization: Bearer <CONTROL_TOKEN>`。
 
-| 方法 | 路径 | Body / 说明 |
-|---|---|---|
-| GET | `/api/control/health` | 无需鉴权 |
-| GET | `/api/control/status` | 内核 pid、当前 profile |
-| GET | `/api/control/profiles` | 列表 |
-| PUT | `/api/control/profiles/{name}` | 原始 YAML body；原样存储 |
-| DELETE | `/api/control/profiles/{name}` | 拒绝删除当前 profile |
-| POST | `/api/control/profiles/import-url` | `{"name": "...", "url": "https://..."}` |
-| POST | `/api/control/profiles/{name}/activate` | 校验 + 热重载 |
-| GET | `/api/control/profiles/{name}/rules` | 当前覆盖规则 |
-| PUT | `/api/control/profiles/{name}/rules` | `{"rules": ["...", "..."]}` 全部替换 |
-| POST | `/api/control/profiles/{name}/rules` | `{"rule": "DOMAIN-SUFFIX,x.com,DIRECT"}` 追加 |
-| POST | `/api/control/kernel/start\|stop\|restart` | |
-| GET/PUT | `/api/control/extend` | 全局 prepend/append/delete 规则列表 |
-| GET/PUT | `/api/control/autoswitch` | 每组关键词/协议自动切换 |
-| GET | `/api/control/kernel/versions` | 内置 + 已管理 + 近期稳定标签 |
-| POST | `/api/control/kernel/switch` | `{"version": "vX.Y.Z"}` 下载 + 切换 |
-| POST | `/api/control/geo/update` | 刷新 geo 数据文件 |
-| GET | `/api/control/geosite/search?domain=` | 匹配域名的 GeoSite 分类 |
-| GET | `/api/control/geosite/names?q=` | GeoSite 分类名搜索 |
-| GET | `/api/control/geosite/domains?name=&page=` | 分类的域名分页 |
-| GET | `/api/control/ui/update-check` | 当前 vs 最新 fork UI 包 |
-| POST | `/api/control/ui/update` | 下载 + 校验 + 原地替换 UI 包 |
+| 方法    | 路径                                       | Body / 说明                                   |
+| ------- | ------------------------------------------ | --------------------------------------------- |
+| GET     | `/api/control/health`                      | 无需鉴权                                      |
+| GET     | `/api/control/status`                      | 内核 pid、当前 profile                        |
+| GET     | `/api/control/profiles`                    | 列表                                          |
+| PUT     | `/api/control/profiles/{name}`             | 原始 YAML body；原样存储                      |
+| DELETE  | `/api/control/profiles/{name}`             | 拒绝删除当前 profile                          |
+| POST    | `/api/control/profiles/import-url`         | `{"name": "...", "url": "https://..."}`       |
+| POST    | `/api/control/profiles/{name}/activate`    | 校验 + 热重载                                 |
+| GET     | `/api/control/profiles/{name}/rules`       | 当前覆盖规则                                  |
+| PUT     | `/api/control/profiles/{name}/rules`       | `{"rules": ["...", "..."]}` 全部替换          |
+| POST    | `/api/control/profiles/{name}/rules`       | `{"rule": "DOMAIN-SUFFIX,x.com,DIRECT"}` 追加 |
+| POST    | `/api/control/kernel/start\|stop\|restart` |                                               |
+| GET/PUT | `/api/control/extend`                      | 全局 prepend/append/delete 规则列表           |
+| GET/PUT | `/api/control/autoswitch`                  | 每组关键词/协议自动切换                       |
+| GET     | `/api/control/kernel/versions`             | 内置 + 已管理 + 近期稳定标签                  |
+| POST    | `/api/control/kernel/switch`               | `{"version": "vX.Y.Z"}` 下载 + 切换           |
+| POST    | `/api/control/geo/update`                  | 刷新 geo 数据文件                             |
+| GET     | `/api/control/geosite/search?domain=`      | 匹配域名的 GeoSite 分类                       |
+| GET     | `/api/control/geosite/names?q=`            | GeoSite 分类名搜索                            |
+| GET     | `/api/control/geosite/domains?name=&page=` | 分类的域名分页                                |
+| GET     | `/api/control/ui/update-check`             | 当前 vs 最新 fork UI 包                       |
+| POST    | `/api/control/ui/update`                   | 下载 + 校验 + 原地替换 UI 包                  |
 
 对**当前** profile 追加/替换规则会重新激活它，变更一秒内在内核
 生效（已验证：规则出现在 mihomo 的 `GET /rules` 中）。
@@ -154,7 +157,7 @@ mxserver 同时实现仪表盘自己的 agent 契约，所以自带 MetaCubeXD U
   `auto-detect-interface`）。profile 显式设置的值永远优先——TUN
   开关存下的 `tun.enable: false` 保持关闭。
 - 全局规则扩展（Clash Verge 风格）：`GET/PUT
-  /api/control/extend` 管理 `<data>/extend.yaml`
+/api/control/extend` 管理 `<data>/extend.yaml`
   （`{prepend, append, delete}`），渲染每个 profile 时应用——先
   prepend 规则，再 profile 的每-profile 覆盖规则，再 profile
   自有规则（去掉与 delete 列表完全匹配的），最后 append 规则。
@@ -169,7 +172,7 @@ mxserver 同时实现仪表盘自己的 agent 契约，所以自带 MetaCubeXD U
   域名（类型/域名/属性）的 Geo 对话框。
 - 每组关键词自动切换：`GET/PUT /api/control/autoswitch` 管理
   `<data>/autoswitch.yaml`（`{groups: {<name>: {keyword,
-  enabled, protocols}}}`）。keyword 是代理页该组查找框文本
+enabled, protocols}}}`）。keyword 是代理页该组查找框文本
   （不区分大小写子串，`|` 分隔备选）；`protocols` 是该组漏斗
   弹窗的协议过滤 token（`udp|xudp|tfo`、`type:<小写类型>`）。
   启用后该组渲染为 `url-test` 组，成员仅限同时匹配两者的节点
@@ -209,7 +212,7 @@ mxserver 同时实现仪表盘自己的 agent 契约，所以自带 MetaCubeXD U
 - UI 形态的 profile：`GET/POST /api/control/profiles`、
   `GET/PUT/DELETE /api/control/profiles/{id}`（PUT 接受 JSON
   更新；原始 YAML body 仍可用）、`POST
-  /api/control/profiles/import`（`{"url": "...", "name": "..."}`
+/api/control/profiles/import`（`{"url": "...", "name": "..."}`
   ——name 可选）、`.../{id}/duplicate|refresh|refresh-and-activate|validate|activate`。
   导入的订阅把 URL 记在 `<name>.meta.json` sidecar 中，支撑
   刷新和订阅用量卡片。

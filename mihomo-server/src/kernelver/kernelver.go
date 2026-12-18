@@ -85,19 +85,145 @@ func DetectVersion(bin string) string {
 	return ""
 }
 
+// Baseline is the microarchitecture level an asset demands.
+// mihomo's plain linux/amd64 and darwin/amd64 builds are compiled for
+// x86-64-v3 (AVX2, FMA, BMI2); on an older CPU they refuse to run at all:
+//
+//	This program can only be run on AMD64 processors with v3 microarchitecture support.
+//
+// A kernel that cannot even run `-v` must never be the download target —
+// it would be switched to, fail preflight, and roll back on every retry
+// forever, while the CPU-v1/v2 assets sit unused next to it.
+type Baseline struct {
+	// Asset is the release asset for a host at this level, e.g.
+	// "mihomo-linux-amd64-compatible-v1.19.35.gz".
+	Asset string
+	// Min is the lowest CPU level that runs it, e.g. "v1".
+	Min string
+}
+
+// assetFor renders the release asset name for a host. Non-x86 platforms
+// have one plain asset each; x86_64 picks the newest variant the host can
+// run, from `-compatible` (v1) up to the plain v3 build.
+func assetFor(goos, goarch, version, level string) string {
+	if goos != "linux" && goos != "darwin" {
+		return fmt.Sprintf("mihomo-%s-%s-%s.gz", goos, goarch, version)
+	}
+	if goarch != "amd64" {
+		return fmt.Sprintf("mihomo-%s-%s-%s.gz", goos, goarch, version)
+	}
+	switch level {
+	case "v1", "v2":
+		return fmt.Sprintf("mihomo-%s-amd64-compatible-%s.gz", goos, version)
+	default:
+		return fmt.Sprintf("mihomo-%s-amd64-%s.gz", goos, version)
+	}
+}
+
+// BaselineFor picks the asset + minimum CPU level for a host level.
+func BaselineFor(goos, goarch, version, level string) Baseline {
+	return Baseline{Asset: assetFor(goos, goarch, version, level), Min: "v1"}
+}
+
 func KernelsDir(dataDir string) string {
 	return filepath.Join(dataDir, "kernels")
 }
 
-// assetName is the mihomo release asset for a platform: a .zip
-// holding mihomo-<os>-<arch>.exe on Windows, a gzipped bare binary
-// everywhere else.
-func assetName(goos, goarch, version string) string {
-	ext := "gz"
-	if goos == "windows" {
-		ext = "zip"
+// HostBaseline is the microarchitecture level this host actually has.
+// It is computed once, lazily, from /proc/cpuinfo flags (Linux) and
+// sysctl machdep.cpu (macOS); an unknown host is treated as v3 so the
+// check never blocks a switch on a platform it cannot read.
+func HostBaseline() string {
+	hostBaselineOnce.Do(func() { hostBaseline = detectHostBaseline() })
+	return hostBaseline
+}
+
+var (
+	hostBaselineOnce sync.Once
+	hostBaseline     string
+)
+
+func detectHostBaseline() string {
+	switch runtime.GOOS {
+	case "linux":
+		return linuxCpuBaseline()
+	case "darwin":
+		return darwinCpuBaseline()
 	}
-	return fmt.Sprintf("mihomo-%s-%s-%s.%s", goos, goarch, version, ext)
+	return "v3"
+}
+
+// linuxCpuBaseline reads the v3 feature flags off /proc/cpuinfo.
+func linuxCpuBaseline() string {
+	b, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return "v3"
+	}
+	flags := map[string]bool{}
+	for _, line := range strings.Split(string(b), "\n") {
+		name, value, ok := strings.Cut(line, ":")
+		if !ok || strings.TrimSpace(name) != "flags" {
+			continue
+		}
+		for _, f := range strings.Fields(value) {
+			flags[f] = true
+		}
+	}
+	if !flags["avx2"] || !flags["fma"] || !flags["bmi1"] || !flags["bmi2"] {
+		return "v2"
+	}
+	return "v3"
+}
+
+// darwinCpuBaseline reads the CPU brand/feature strings from sysctl.
+func darwinCpuBaseline() string {
+	for _, key := range []string{"machdep.cpu.features", "machdep.cpu.leaf7_features"} {
+		out, err := exec.Command("sysctl", "-n", key).Output()
+		if err != nil {
+			continue
+		}
+		f := strings.ToLower(string(out))
+		if strings.Contains(f, "avx2") && strings.Contains(f, "fma") {
+			return "v3"
+		}
+		return "v2"
+	}
+	return "v3"
+}
+
+// LevelsBelow orders the x86 microarchitecture levels, lowest first.
+var LevelsBelow = []string{"v1", "v2", "v3", "v4"}
+
+// RunsOn reports whether a CPU level can run a binary that needs min.
+// Levels are compared by position, so "v4" satisfies "v3".
+func RunsOn(host, min string) bool {
+	pos := map[string]int{}
+	for i, l := range LevelsBelow {
+		pos[l] = i
+	}
+	h, okh := pos[host]
+	m, okm := pos[min]
+	if !okh || !okm {
+		return true // unknown level — never refuse a switch over it
+	}
+	return h >= m
+}
+
+// assetName is the mihomo release asset for a platform: a .zip holding
+// mihomo-<os>-<arch>.exe on Windows, a gzipped bare binary everywhere
+// else. x86_64 hosts pick the variant their microarchitecture level can
+// run (see BaselineFor); level "" means the plain default asset.
+func assetName(goos, goarch, version, level string) string {
+	if goos == "windows" {
+		return fmt.Sprintf("mihomo-%s-%s-%s.zip", goos, goarch, version)
+	}
+	if goos != "linux" && goos != "darwin" {
+		return fmt.Sprintf("mihomo-%s-%s-%s.gz", goos, goarch, version)
+	}
+	if goarch != "amd64" || level == "" {
+		return fmt.Sprintf("mihomo-%s-%s-%s.gz", goos, goarch, version)
+	}
+	return BaselineFor(goos, goarch, version, level).Asset
 }
 
 // managedName is the installed filename of a downloaded kernel
@@ -182,26 +308,36 @@ func (s *Source) RemoteVersions() []string {
 // problem as the geodata), verifies it reports the requested version,
 // and installs it under the kernels dir.
 func Download(dataDir, version string) (string, error) {
-	asset := assetName(runtime.GOOS, runtime.GOARCH, version)
+	level := HostBaseline()
+	asset := assetName(runtime.GOOS, runtime.GOARCH, version, level)
 	direct := "https://github.com/MetaCubeX/mihomo/releases/download/" + version + "/" + asset
 	urls := []string{
 		direct,
 		"https://ghproxy.net/" + direct,
 		"https://gh-proxy.com/" + direct,
+		"https://ghfast.top/" + direct,
 	}
 	if err := os.MkdirAll(KernelsDir(dataDir), 0o755); err != nil {
 		return "", err
 	}
 	tmp := filepath.Join(KernelsDir(dataDir), tmpName(runtime.GOOS, version))
 	var lastErr error
-	for _, u := range urls {
-		if err := FetchAsset(u, tmp); err != nil {
+	// A mirror that answers fast and dies mid-body is dead weight, not a
+	// fallback: burning the full budget on each of them is what turns one
+	// switch into a five-minute hang. Only a slow-but-productive body
+	// earns another 180s.
+	budget := 60 * time.Second
+	for i, u := range urls {
+		if i > 0 {
+			budget = 180 * time.Second
+		}
+		if err := FetchAssetTimeout(u, tmp, budget); err != nil {
 			lastErr = err
 			log.Printf("kernel download %s: %v", u, err)
 			continue
 		}
 		if got := DetectVersion(tmp); got != version {
-			lastErr = fmt.Errorf("downloaded binary reports version %q, want %s", got, version)
+			lastErr = fmt.Errorf("downloaded %s reports version %q, want %s", asset, got, version)
 			os.Remove(tmp)
 			continue
 		}
@@ -209,14 +345,31 @@ func Download(dataDir, version string) (string, error) {
 		if err := os.Rename(tmp, final); err != nil {
 			return "", err
 		}
+		log.Printf("kernel installed %s (%s)", version, asset)
 		return final, nil
 	}
 	os.Remove(tmp)
-	return "", fmt.Errorf("download %s: %w", version, lastErr)
+	return "", downloadError(asset, lastErr)
+}
+
+// downloadError turns the last transport failure into a message that says
+// what to do about it. A truncated body from github.com and a dead mirror
+// are near-universal on a network that cannot reach the release CDN, so the
+// raw error alone leaves the user guessing.
+func downloadError(asset string, lastErr error) error {
+	if lastErr == nil {
+		return fmt.Errorf("download %s failed", asset)
+	}
+	return fmt.Errorf("download %s: %w — the host cannot reach the release CDN; retry later, or drop %s into the kernels dir by hand", asset, lastErr, asset)
 }
 
 func FetchAsset(url, dst string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	return FetchAssetTimeout(url, dst, 180*time.Second)
+}
+
+// FetchAssetTimeout streams url into dst with the given overall budget.
+func FetchAssetTimeout(url, dst string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -245,7 +398,40 @@ func FetchAsset(url, dst string) error {
 		return err
 	}
 	defer gz.Close()
-	return writeExecutable(dst, gz)
+	return writeExecutable(dst, stalledReader(gz, 30*time.Second))
+}
+
+// stalledReader fails a stream that stops delivering bytes: a mirror that
+// accepts the connection and then dribbles would otherwise eat its whole
+// budget (and, worse, keep eating it on every mirror).
+func stalledReader(r io.Reader, stall time.Duration) io.Reader {
+	if stall <= 0 {
+		return r
+	}
+	return &stallDetectReader{Reader: r, stall: stall}
+}
+
+type stallDetectReader struct {
+	io.Reader
+	stall time.Duration
+}
+
+func (s *stallDetectReader) Read(p []byte) (int, error) {
+	type res struct {
+		n   int
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		n, err := s.Reader.Read(p)
+		ch <- res{n, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.n, r.err
+	case <-time.After(s.stall):
+		return 0, fmt.Errorf("no data for %s — the mirror is stalling", s.stall)
+	}
 }
 
 // writeExecutable streams r into dst with executable permissions.

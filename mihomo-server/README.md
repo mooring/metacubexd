@@ -21,7 +21,10 @@ Windows, macOS and Linux, without the TypeScript project:
   - **keyword + protocol auto-switch** — per-group automatic node
     selection scoped to exactly the dashboard-filtered subset
   - **kernel version management** — download/switch mihomo releases
-    per platform from the dashboard
+    per platform from the dashboard. Official linux/darwin amd64 builds
+    need x86-64-v3 (AVX2/FMA): on an older CPU the switch is refused
+    with the reason, so put an extracted
+    `mihomo-linux-amd64-compatible-<version>.gz` binary in place instead
   - **in-place UI updates** — fork UI bundles from GitHub Releases,
     swapped in while running (see "Updating" below)
 
@@ -118,29 +121,29 @@ always works. On Linux/macOS the env file lives at
 
 All endpoints except health need `Authorization: Bearer <CONTROL_TOKEN>`.
 
-| Method | Path | Body / notes |
-|---|---|---|
-| GET | `/api/control/health` | no auth |
-| GET | `/api/control/status` | kernel pid, active profile |
-| GET | `/api/control/profiles` | list |
-| PUT | `/api/control/profiles/{name}` | raw YAML body; stored as-is |
-| DELETE | `/api/control/profiles/{name}` | refuses to delete the active one |
-| POST | `/api/control/profiles/import-url` | `{"name": "...", "url": "https://..."}` |
-| POST | `/api/control/profiles/{name}/activate` | validate + hot-reload |
-| GET | `/api/control/profiles/{name}/rules` | current override rules |
-| PUT | `/api/control/profiles/{name}/rules` | `{"rules": ["...", "..."]}` replace all |
-| POST | `/api/control/profiles/{name}/rules` | `{"rule": "DOMAIN-SUFFIX,x.com,DIRECT"}` append |
-| POST | `/api/control/kernel/start\|stop\|restart` | |
-| GET/PUT | `/api/control/extend` | global prepend/append/delete rule lists |
-| GET/PUT | `/api/control/autoswitch` | per-group keyword/protocol auto-switch |
-| GET | `/api/control/kernel/versions` | bundled + managed + recent stable tags |
-| POST | `/api/control/kernel/switch` | `{"version": "vX.Y.Z"}` download + switch |
-| POST | `/api/control/geo/update` | refresh geodata files |
-| GET | `/api/control/geosite/search?domain=` | GeoSite categories matching a domain |
-| GET | `/api/control/geosite/names?q=` | GeoSite category name search |
-| GET | `/api/control/geosite/domains?name=&page=` | paginated domains of a category |
-| GET | `/api/control/ui/update-check` | current vs latest fork UI bundle |
-| POST | `/api/control/ui/update` | download + verify + swap UI bundle in place | |
+| Method  | Path                                       | Body / notes                                    |
+| ------- | ------------------------------------------ | ----------------------------------------------- |
+| GET     | `/api/control/health`                      | no auth                                         |
+| GET     | `/api/control/status`                      | kernel pid, active profile                      |
+| GET     | `/api/control/profiles`                    | list                                            |
+| PUT     | `/api/control/profiles/{name}`             | raw YAML body; stored as-is                     |
+| DELETE  | `/api/control/profiles/{name}`             | refuses to delete the active one                |
+| POST    | `/api/control/profiles/import-url`         | `{"name": "...", "url": "https://..."}`         |
+| POST    | `/api/control/profiles/{name}/activate`    | validate + hot-reload                           |
+| GET     | `/api/control/profiles/{name}/rules`       | current override rules                          |
+| PUT     | `/api/control/profiles/{name}/rules`       | `{"rules": ["...", "..."]}` replace all         |
+| POST    | `/api/control/profiles/{name}/rules`       | `{"rule": "DOMAIN-SUFFIX,x.com,DIRECT"}` append |
+| POST    | `/api/control/kernel/start\|stop\|restart` |                                                 |
+| GET/PUT | `/api/control/extend`                      | global prepend/append/delete rule lists         |
+| GET/PUT | `/api/control/autoswitch`                  | per-group keyword/protocol auto-switch          |
+| GET     | `/api/control/kernel/versions`             | bundled + managed + recent stable tags          |
+| POST    | `/api/control/kernel/switch`               | `{"version": "vX.Y.Z"}` download + switch       |
+| POST    | `/api/control/geo/update`                  | refresh geodata files                           |
+| GET     | `/api/control/geosite/search?domain=`      | GeoSite categories matching a domain            |
+| GET     | `/api/control/geosite/names?q=`            | GeoSite category name search                    |
+| GET     | `/api/control/geosite/domains?name=&page=` | paginated domains of a category                 |
+| GET     | `/api/control/ui/update-check`             | current vs latest fork UI bundle                |
+| POST    | `/api/control/ui/update`                   | download + verify + swap UI bundle in place     |     |
 
 Appending/replacing rules on the **active** profile re-activates it, so the
 change is live in the kernel within a second (verified: the rule shows up in
@@ -170,7 +173,7 @@ from mxserver — no separate agent needed:
   Values a profile sets explicitly always win — a stored
   `tun.enable: false` from the TUN switch stays off.
 - Global rules extend (Clash Verge style): `GET/PUT
-  /api/control/extend` manages `<data>/extend.yaml`
+/api/control/extend` manages `<data>/extend.yaml`
   (`{prepend, append, delete}`), applied to every profile when its
   config is rendered — prepend rules first, then the profile's
   per-profile override rules, then the profile's own rules minus
@@ -189,7 +192,7 @@ from mxserver — no separate agent needed:
   a category's domains paginated (type/domain/attributes).
 - Per-group keyword auto-switch: `GET/PUT /api/control/autoswitch`
   manages `<data>/autoswitch.yaml` (`{groups: {<name>: {keyword,
-  enabled, protocols}}}`). The keyword is the text of the group's
+enabled, protocols}}}`). The keyword is the text of the group's
   find box on the Proxies page (case-insensitive substring, `|`
   separates alternatives); `protocols` are the group's protocol
   filter tokens (`udp|xudp|tfo`, `type:<lowercase type>`) from the
@@ -456,5 +459,5 @@ that one last redeploy before in-place UI updates light up.
   behind a Cloudflare bot wall will fail from a datacenter IP, same as
   everywhere else. Upload those profiles as files instead (PUT endpoint).
 - Activation re-renders the config through a YAML round-trip: comments in
-  the *generated* `data/config.yaml` are lost. Your stored profile files
+  the _generated_ `data/config.yaml` are lost. Your stored profile files
   are never rewritten.

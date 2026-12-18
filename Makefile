@@ -91,24 +91,24 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 		$(SUDO) install -d $(DESTDIR)/Library/PrivilegedHelperTools $(DESTDIR)/etc/sudoers.d; \
 		$(SUDO) install -o root -m 0555 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)/Library/PrivilegedHelperTools/mxserver-kernel-helper; \
 		sudoers_tmp=$$(mktemp); \
-		printf '%s\n' "$(TARGET_USER) ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/mxserver-kernel-helper start, /Library/PrivilegedHelperTools/mxserver-kernel-helper stop, /Library/PrivilegedHelperTools/mxserver-kernel-helper status" > $$sudoers_tmp; \
+		printf '%s\n' "$(TARGET_USER) ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/mxserver-kernel-helper start, /Library/PrivilegedHelperTools/mxserver-kernel-helper stop, /Library/PrivilegedHelperTools/mxserver-kernel-helper status, /Library/PrivilegedHelperTools/mxserver-kernel-helper install-kernel v*, /Library/PrivilegedHelperTools/mxserver-kernel-helper rollback-kernel" > $$sudoers_tmp; \
 		if command -v visudo >/dev/null 2>&1; then visudo -cf $$sudoers_tmp >/dev/null || { rm -f $$sudoers_tmp; echo "install-server: the sudoers spec failed the visudo check - not installed"; exit 1; }; fi; \
 		$(SUDO) install -o root -m 0440 $$sudoers_tmp $(DESTDIR)/etc/sudoers.d/mxserver; \
 		rm -f $$sudoers_tmp; \
 		echo "root helper: installed /Library/PrivilegedHelperTools/mxserver-kernel-helper and /etc/sudoers.d/mxserver"; \
-		echo "             (passwordless sudo for user $(TARGET_USER), exactly: mxserver-kernel-helper start|stop|status - nothing else)"; \
+		echo "             (passwordless sudo for user $(TARGET_USER), exactly: mxserver-kernel-helper start|stop|status|install-kernel|rollback-kernel - nothing else)"; \
 	fi
 	@if [ "$(UNAME_S)" = "Linux" ]; then \
 		$(SUDO) install -m 0755 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; \
 		$(SUDO) install -d $(DESTDIR)/usr/local/libexec $(DESTDIR)/etc/sudoers.d; \
 		$(SUDO) install -o root -m 0555 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)/usr/local/libexec/mxserver-kernel-helper; \
 		sudoers_tmp=$$(mktemp); \
-		printf '%s\n' "$(GRANT_USER) ALL=(root) NOPASSWD: /usr/local/libexec/mxserver-kernel-helper start, /usr/local/libexec/mxserver-kernel-helper stop, /usr/local/libexec/mxserver-kernel-helper status" > $$sudoers_tmp; \
+		printf '%s\n' "$(GRANT_USER) ALL=(root) NOPASSWD: /usr/local/libexec/mxserver-kernel-helper start, /usr/local/libexec/mxserver-kernel-helper stop, /usr/local/libexec/mxserver-kernel-helper status, /usr/local/libexec/mxserver-kernel-helper install-kernel v*, /usr/local/libexec/mxserver-kernel-helper rollback-kernel" > $$sudoers_tmp; \
 		if command -v visudo >/dev/null 2>&1; then visudo -cf $$sudoers_tmp >/dev/null || { rm -f $$sudoers_tmp; echo "install-server: the sudoers spec failed the visudo check - not installed"; exit 1; }; fi; \
 		$(SUDO) install -o root -m 0440 $$sudoers_tmp $(DESTDIR)/etc/sudoers.d/mxserver; \
 		rm -f $$sudoers_tmp; \
 		echo "root helper: installed /usr/local/libexec/mxserver-kernel-helper and /etc/sudoers.d/mxserver"; \
-		echo "             (passwordless sudo for user $(GRANT_USER), exactly: mxserver-kernel-helper start|stop|status - nothing else; for user-level --user services)"; \
+		echo "             (passwordless sudo for user $(GRANT_USER), exactly: mxserver-kernel-helper start|stop|status|install-kernel|rollback-kernel - nothing else; for user-level --user services)"; \
 	fi
 	rm -rf $(DESTDIR)$(STATE_DIR)/ui
 	cp -r $(SERVER_DIR)/ui $(DESTDIR)$(STATE_DIR)/ui

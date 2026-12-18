@@ -418,6 +418,14 @@ func run(stop <-chan struct{}) {
 	}
 
 	srv.rk.LoadMode()
+	// Root mode always runs RootBin; a managed-kernel choice recorded
+	// before root mode was enabled must not point the supervisor at a
+	// binary the helper will refuse.
+	if srv.kernel.HelperPath() != "" && srv.kernel.Bin() != kernel.RootBin {
+		log.Printf("kernel: root mode on, ignoring managed choice %s in favour of %s", srv.kernelVersion, kernel.RootBin)
+		srv.applyKernelBin(kernel.RootBin, kernelver.DetectVersion(kernel.RootBin))
+		srv.bundledVersion = srv.kernelVersion
+	}
 	srv.reclaimOrphan()
 	srv.renderActive()
 	if cfg.Autostart && cfg.MihomoBin != "" && util.FileExists(srv.kernel.ConfigPath()) {

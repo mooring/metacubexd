@@ -8,12 +8,19 @@
 # macOS, /usr/local/libexec/ on Linux; same script, same contract.
 #
 # Security contract (do not widen):
-#   - exactly one argument: start | stop | status — anything else is
-#     refused (exit 64);
-#   - every path is a fixed constant below — no caller-supplied path,
-#     argument or environment value is ever used;
-#   - the kernel is always the same binary with the same arguments,
-#     logging to the same file mxserver tails in user mode;
+#   - verbs: start | stop | status | install-kernel VERSION |
+#     rollback-kernel — anything else is refused (exit 64);
+#   - every path is a fixed constant below — no caller-supplied path
+#     or environment value is ever used; the only caller input is a
+#     version string matching ^v[0-9]+\.[0-9]+\.[0-9]+$ exactly;
+#   - install-kernel downloads that version ONLY from the official
+#     MetaCubeX/mihomo GitHub release URL built from fixed parts,
+#     verifies the binary reports the requested version, backs the
+#     current kernel up to mihomo.bak, and atomically replaces it;
+#     rollback-kernel restores that backup. Both refuse while the
+#     kernel is running;
+#   - the kernel is always the same binary path with the same
+#     arguments, logging to the same file mxserver tails in user mode;
 #   - stop/status only ever act on a pid whose command line is exactly
 #     that binary with those arguments.
 set -u
@@ -27,7 +34,7 @@ LOG=$DATA_DIR/mihomo.log
 PIDFILE=/var/run/mxserver-kernel.pid
 
 usage() {
-	echo "usage: mxserver-kernel-helper start|stop|status" >&2
+	echo "usage: mxserver-kernel-helper start|stop|status|install-kernel VERSION|rollback-kernel" >&2
 	exit 64
 }
 
@@ -122,10 +129,82 @@ do_status() {
 	return 3
 }
 
-[ $# -eq 1 ] || usage
-case $1 in
-start) do_start ;;
-stop) do_stop ;;
-status) do_status ;;
+# do_install_kernel VERSION — replace $MIHOMO with the official
+# release binary for VERSION (see security contract above).
+do_install_kernel() {
+	version=$1
+	case $version in
+	v[0-9]*.[0-9]*.[0-9]*) ;;
+	*) echo "mxserver-kernel-helper: invalid version $version" >&2; return 64 ;;
+	esac
+	# Strict shape check: digits and dots only after the v.
+	rest=${version#v}
+	case $rest in
+	*[!0-9.]*|*..*|.*|*.) echo "mxserver-kernel-helper: invalid version $version" >&2; return 64 ;;
+	esac
+	pid=$(read_pid)
+	if is_ours "$pid"; then
+		echo "mxserver-kernel-helper: kernel is running; stop it before install-kernel" >&2
+		return 1
+	fi
+	case $(uname -s) in
+	Darwin) os=darwin ;;
+	Linux) os=linux ;;
+	*) echo "mxserver-kernel-helper: unsupported OS" >&2; return 1 ;;
+	esac
+	case $(uname -m) in
+	arm64|aarch64) arch=arm64 ;;
+	x86_64|amd64) arch=amd64 ;;
+	*) echo "mxserver-kernel-helper: unsupported arch $(uname -m)" >&2; return 1 ;;
+	esac
+	asset="mihomo-$os-$arch-$version.gz"
+	url="https://github.com/MetaCubeX/mihomo/releases/download/$version/$asset"
+	tmp="$MIHOMO.tmp.$$"
+	trap 'rm -f "$tmp" "$tmp.gz"' EXIT INT TERM
+	if ! curl -fsSL --max-time 180 -o "$tmp.gz" "$url"; then
+		echo "mxserver-kernel-helper: download failed: $url" >&2
+		return 1
+	fi
+	if ! gzip -dc "$tmp.gz" >"$tmp"; then
+		echo "mxserver-kernel-helper: decompress failed" >&2
+		return 1
+	fi
+	rm -f "$tmp.gz"
+	chmod 0755 "$tmp"
+	if ! "$tmp" -v 2>/dev/null | grep -q " $version "; then
+		echo "mxserver-kernel-helper: downloaded binary does not report $version" >&2
+		return 1
+	fi
+	if [ -x "$MIHOMO" ]; then
+		cp -p "$MIHOMO" "$MIHOMO.bak" || return 1
+	fi
+	mv -f "$tmp" "$MIHOMO" || return 1
+	trap - EXIT INT TERM
+	echo "installed $version"
+	return 0
+}
+
+# do_rollback_kernel — restore the mihomo.bak left by install-kernel.
+do_rollback_kernel() {
+	pid=$(read_pid)
+	if is_ours "$pid"; then
+		echo "mxserver-kernel-helper: kernel is running; stop it before rollback-kernel" >&2
+		return 1
+	fi
+	if [ ! -x "$MIHOMO.bak" ]; then
+		echo "mxserver-kernel-helper: no backup kernel at $MIHOMO.bak" >&2
+		return 1
+	fi
+	mv -f "$MIHOMO.bak" "$MIHOMO" || return 1
+	echo "rolled back"
+	return 0
+}
+
+case ${1:-} in
+start) [ $# -eq 1 ] || usage; do_start ;;
+stop) [ $# -eq 1 ] || usage; do_stop ;;
+status) [ $# -eq 1 ] || usage; do_status ;;
+install-kernel) [ $# -eq 2 ] || usage; do_install_kernel "$2" ;;
+rollback-kernel) [ $# -eq 1 ] || usage; do_rollback_kernel ;;
 *) usage ;;
 esac

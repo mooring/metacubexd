@@ -20,11 +20,14 @@ import (
 // mxserver never holds the user's password and never gets a general
 // sudo grant. The privilege is exactly one fixed-path helper
 // (mxserver-kernel-helper.sh, installed root-owned) and exactly
-// three pinned commands in /etc/sudoers.d/mxserver: `<helper>
-// start`, `<helper> stop`, `<helper> status`, NOPASSWD, no
-// wildcards, nothing else. The helper itself takes no
-// caller-supplied path or argument beyond the verb and always runs
-// the same binary with the same config. The Config page's how-to
+// pinned commands in /etc/sudoers.d/mxserver: `<helper> start`,
+// `stop`, `status`, `install-kernel v*`, `rollback-kernel`,
+// NOPASSWD, nothing else. The helper takes no caller-supplied path;
+// its only input beyond the verb is a version string it validates
+// against ^v[0-9]+\.[0-9]+\.[0-9]+$ before downloading that exact
+// official mihomo release into the fixed kernel path (backing the
+// old one up for rollback-kernel). It always runs the same binary
+// path with the same config. The Config page's how-to
 // dialog collects the live paths, generates this exact
 // specification from them, and shows the detection results.
 
@@ -90,7 +93,9 @@ func (svc *Service) Rule() string {
 	return name + " ALL=(root) NOPASSWD: " +
 		HelperPath() + " start, " +
 		HelperPath() + " stop, " +
-		HelperPath() + " status"
+		HelperPath() + " status, " +
+		HelperPath() + " install-kernel v*, " +
+		HelperPath() + " rollback-kernel"
 }
 
 // rootKernelPaths collects the live paths the how-to dialog shows:

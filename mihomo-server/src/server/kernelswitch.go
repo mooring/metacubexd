@@ -10,6 +10,7 @@ import (
 	"mxserver/src/util"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -53,13 +54,12 @@ func (s *Server) switchKernel(version string) error {
 		target = p
 	}
 
-	// Root kernel mode launches one fixed binary through the helper;
-	// a managed kernel cannot run there. Refuse BEFORE stopping
-	// anything (previously the stop happened first and the start
-	// then refused, leaving TUN down).
-	if s.kernel.HelperPath() != "" && target != kernel.RootBin {
-		return fmt.Errorf("root kernel mode always runs %s — turn root kernel mode off to switch kernels, or update the bundled kernel via install-server", kernel.RootBin)
-	}
+	// Root kernel mode launches the fixed RootBin through the
+	// helper, so switching there means replacing that binary via
+	// the helper's install-kernel (official download, backup,
+	// rollback) instead of pointing at a managed copy. The managed
+	// download above still serves as the preflight binary.
+	rootMode := s.kernel.HelperPath() != ""
 
 	// Preflight with the NEW binary against the config it would run:
 	// re-render first (validates with the current binary and keeps
@@ -75,6 +75,9 @@ func (s *Server) switchKernel(version string) error {
 	}
 
 	prevBin, prevVersion := s.kernel.Bin(), s.kernelVersion
+	if rootMode {
+		return s.switchKernelRoot(version, prevVersion)
+	}
 	running, _ := s.kernel.Status()
 	if running {
 		if err := s.kernel.Stop(); err != nil {
@@ -117,6 +120,53 @@ func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	util.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// switchKernelRoot switches the root-mode kernel: stop, helper
+// install-kernel (official download into RootBin, old binary backed
+// up), start via helper, auto-restarted. Any failure restarts the
+// previous kernel — via rollback-kernel when the binary was already
+// replaced — so the proxy/TUN comes back on the old version.
+func (s *Server) switchKernelRoot(version, prevVersion string) error {
+	helper := s.kernel.HelperPath()
+	running, _ := s.kernel.Status()
+	if running {
+		if err := s.kernel.Stop(); err != nil {
+			return fmt.Errorf("stopping current kernel: %w", err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	restartPrev := func(cause error) error {
+		s.applyKernelBin(kernel.RootBin, prevVersion)
+		if running {
+			if err := s.kernel.Start(); err != nil {
+				return fmt.Errorf("%v; restarting previous kernel %s also failed: %w", cause, prevVersion, err)
+			}
+		}
+		return cause
+	}
+	out, err := exec.Command("sudo", "-n", helper, "install-kernel", version).CombinedOutput()
+	if err != nil {
+		return restartPrev(fmt.Errorf("helper install-kernel %s failed (run `make install-server` once to update the helper/sudoers): %v — %s",
+			version, err, strings.TrimSpace(string(out))))
+	}
+	s.applyKernelBin(kernel.RootBin, version)
+	s.bundledVersion = version // RootBin IS the bundled binary
+	if running {
+		if err := s.kernel.Start(); err != nil {
+			log.Printf("kernel: %s failed to start as root (%v) — rolling back to %s", version, err, prevVersion)
+			if rbOut, rbErr := exec.Command("sudo", "-n", helper, "rollback-kernel").CombinedOutput(); rbErr != nil {
+				return fmt.Errorf("kernel %s failed to start (%v) and helper rollback failed: %v — %s", version, err, rbErr, strings.TrimSpace(string(rbOut)))
+			}
+			s.bundledVersion = prevVersion
+			return restartPrev(fmt.Errorf("kernel %s failed to start, rolled back to %s: %w", version, prevVersion, err))
+		}
+	}
+	if err := os.WriteFile(kernelver.ChoicePath(s.cfg.DataDir), []byte(version+"\n"), 0o644); err != nil {
+		log.Printf("kernel: persist choice %s: %v", version, err)
+	}
+	log.Printf("kernel switched to %s (%s, root mode)", version, kernel.RootBin)
+	return nil
 }
 
 // ---- kernel auto-update ----
@@ -190,8 +240,8 @@ func (s *Server) handleKernelAutoUpdate(w http.ResponseWriter, r *http.Request) 
 }
 
 // checkKernelAutoUpdate runs one check: newest stable > current
-// switches transactionally. Root mode is reported, not attempted —
-// the helper's fixed binary only changes via install-server.
+// switches transactionally (root mode included, via the helper's
+// install-kernel with rollback).
 func (s *Server) checkKernelAutoUpdate() {
 	st := s.loadAutoUpdate()
 	if !st.Enabled {
@@ -207,11 +257,6 @@ func (s *Server) checkKernelAutoUpdate() {
 	current := s.kernelVersion
 	if current == "" || kernelver.CompareVersions(latest, current) <= 0 {
 		s.setAutoResult(latest, "up to date ("+current+")")
-		return
-	}
-	if s.kernel.HelperPath() != "" {
-		s.setAutoResult(latest, fmt.Sprintf("%s available, but root kernel mode runs the bundled binary — update via install-server", latest))
-		log.Printf("kernel auto-update: %s available but root kernel mode pins %s; skipping", latest, kernel.RootBin)
 		return
 	}
 	log.Printf("kernel auto-update: %s -> %s", current, latest)

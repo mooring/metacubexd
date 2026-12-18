@@ -130,6 +130,15 @@ func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) switchKernelRoot(version, prevVersion string) error {
 	helper := s.kernel.HelperPath()
 	running, _ := s.kernel.Status()
+	// Install first, while the old kernel (and TUN/proxy) is still
+	// up: replacing the binary path does not disturb the running
+	// process, and the download may need the proxy to reach GitHub.
+	// A download failure here leaves the proxy completely untouched.
+	out, err := exec.Command("sudo", "-n", helper, "install-kernel", version).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("helper install-kernel %s failed, previous kernel untouched: %v — %s",
+			version, err, strings.TrimSpace(string(out)))
+	}
 	if running {
 		if err := s.kernel.Stop(); err != nil {
 			return fmt.Errorf("stopping current kernel: %w", err)
@@ -144,11 +153,6 @@ func (s *Server) switchKernelRoot(version, prevVersion string) error {
 			}
 		}
 		return cause
-	}
-	out, err := exec.Command("sudo", "-n", helper, "install-kernel", version).CombinedOutput()
-	if err != nil {
-		return restartPrev(fmt.Errorf("helper install-kernel %s failed (run `make install-server` once to update the helper/sudoers): %v — %s",
-			version, err, strings.TrimSpace(string(out))))
 	}
 	s.applyKernelBin(kernel.RootBin, version)
 	s.bundledVersion = version // RootBin IS the bundled binary

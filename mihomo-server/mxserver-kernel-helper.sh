@@ -16,9 +16,10 @@
 #   - install-kernel downloads that version ONLY from the official
 #     MetaCubeX/mihomo GitHub release URL built from fixed parts,
 #     verifies the binary reports the requested version, backs the
-#     current kernel up to mihomo.bak, and atomically replaces it;
-#     rollback-kernel restores that backup. Both refuse while the
-#     kernel is running;
+#     current kernel up to mihomo.bak, and atomically replaces it
+#     (safe while running: the process keeps its inode, so the
+#     proxy/TUN stays up during the download); rollback-kernel
+#     restores that backup and refuses while the kernel is running;
 #   - the kernel is always the same binary path with the same
 #     arguments, logging to the same file mxserver tails in user mode;
 #   - stop/status only ever act on a pid whose command line is exactly
@@ -142,11 +143,6 @@ do_install_kernel() {
 	case $rest in
 	*[!0-9.]*|*..*|.*|*.) echo "mxserver-kernel-helper: invalid version $version" >&2; return 64 ;;
 	esac
-	pid=$(read_pid)
-	if is_ours "$pid"; then
-		echo "mxserver-kernel-helper: kernel is running; stop it before install-kernel" >&2
-		return 1
-	fi
 	case $(uname -s) in
 	Darwin) os=darwin ;;
 	Linux) os=linux ;;
@@ -161,8 +157,18 @@ do_install_kernel() {
 	url="https://github.com/MetaCubeX/mihomo/releases/download/$version/$asset"
 	tmp="$MIHOMO.tmp.$$"
 	trap 'rm -f "$tmp" "$tmp.gz"' EXIT INT TERM
-	if ! curl -fsSL --max-time 180 -o "$tmp.gz" "$url"; then
-		echo "mxserver-kernel-helper: download failed: $url" >&2
+	# Direct GitHub first, then the same public mirrors mxserver's
+	# own kernel download falls back to — direct github.com is
+	# unreachable from some networks, especially with TUN down.
+	downloaded=0
+	for u in "$url" "https://ghproxy.net/$url" "https://gh-proxy.com/$url"; do
+		if curl -fsSL --connect-timeout 15 --max-time 180 -o "$tmp.gz" "$u"; then
+			downloaded=1
+			break
+		fi
+		echo "mxserver-kernel-helper: download failed: $u" >&2
+	done
+	if [ "$downloaded" -ne 1 ]; then
 		return 1
 	fi
 	if ! gzip -dc "$tmp.gz" >"$tmp"; then

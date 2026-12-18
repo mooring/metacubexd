@@ -182,12 +182,17 @@ func (s *Source) RemoteVersions() []string {
 // problem as the geodata), verifies it reports the requested version,
 // and installs it under the kernels dir.
 func Download(dataDir, version string) (string, error) {
-	asset := assetName(runtime.GOOS, runtime.GOARCH, version)
-	direct := "https://github.com/MetaCubeX/mihomo/releases/download/" + version + "/" + asset
-	urls := []string{
-		direct,
-		"https://ghproxy.net/" + direct,
-		"https://gh-proxy.com/" + direct,
+	assets := []string{assetName(runtime.GOOS, runtime.GOARCH, version)}
+	if runtime.GOARCH == "amd64" {
+		// The plain amd64 build needs x86-64-v3 (AVX2); older CPUs
+		// only run the -compatible build. It is tried when the
+		// plain binary fails version verification (it cannot exec).
+		assets = append(assets, assetName(runtime.GOOS, "amd64-compatible", version))
+	}
+	var urls []string
+	for _, asset := range assets {
+		direct := "https://github.com/MetaCubeX/mihomo/releases/download/" + version + "/" + asset
+		urls = append(urls, direct, "https://gh-proxy.com/"+direct, "https://ghproxy.net/"+direct)
 	}
 	if err := os.MkdirAll(KernelsDir(dataDir), 0o755); err != nil {
 		return "", err
@@ -216,7 +221,7 @@ func Download(dataDir, version string) (string, error) {
 }
 
 func FetchAsset(url, dst string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Second) // ~23MB at slow-mirror speeds (42KB/s seen)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

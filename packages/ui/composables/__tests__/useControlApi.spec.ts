@@ -251,6 +251,7 @@ describe('composables/useControlApi methods', () => {
     await useControlApi().switchKernel('v1.19.0')
     expect(post).toHaveBeenCalledWith('kernel/switch', {
       json: { version: 'v1.19.0' },
+      timeout: false,
     })
   })
 

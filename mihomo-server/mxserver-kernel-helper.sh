@@ -153,32 +153,43 @@ do_install_kernel() {
 	x86_64|amd64) arch=amd64 ;;
 	*) echo "mxserver-kernel-helper: unsupported arch $(uname -m)" >&2; return 1 ;;
 	esac
-	asset="mihomo-$os-$arch-$version.gz"
-	url="https://github.com/MetaCubeX/mihomo/releases/download/$version/$asset"
 	tmp="$MIHOMO.tmp.$$"
 	trap 'rm -f "$tmp" "$tmp.gz"' EXIT INT TERM
-	# Direct GitHub first, then the same public mirrors mxserver's
-	# own kernel download falls back to — direct github.com is
-	# unreachable from some networks, especially with TUN down.
-	downloaded=0
-	for u in "$url" "https://ghproxy.net/$url" "https://gh-proxy.com/$url"; do
-		if curl -fsSL --connect-timeout 15 --max-time 180 -o "$tmp.gz" "$u"; then
-			downloaded=1
+	# Asset variants: plain first; on amd64 also -compatible (the
+	# plain build needs x86-64-v3/AVX2, older CPUs cannot exec it —
+	# the -v check below catches that). Per asset: direct GitHub,
+	# then the same public mirrors mxserver's own kernel download
+	# falls back to — direct github.com is unreachable from some
+	# networks, especially with TUN down.
+	assets="mihomo-$os-$arch-$version.gz"
+	if [ "$arch" = amd64 ]; then
+		assets="$assets mihomo-$os-amd64-compatible-$version.gz"
+	fi
+	verified=0
+	for asset in $assets; do
+		url="https://github.com/MetaCubeX/mihomo/releases/download/$version/$asset"
+		downloaded=0
+		for u in "$url" "https://gh-proxy.com/$url" "https://ghproxy.net/$url"; do
+			if curl -fsSL --connect-timeout 15 --max-time 1800 --speed-limit 1024 --speed-time 60 -o "$tmp.gz" "$u"; then
+				downloaded=1
+				break
+			fi
+			echo "mxserver-kernel-helper: download failed: $u" >&2
+		done
+		[ "$downloaded" -eq 1 ] || continue
+		if ! gzip -dc "$tmp.gz" >"$tmp"; then
+			echo "mxserver-kernel-helper: decompress failed: $asset" >&2
+			continue
+		fi
+		rm -f "$tmp.gz"
+		chmod 0755 "$tmp"
+		if "$tmp" -v 2>/dev/null | grep -q " $version "; then
+			verified=1
 			break
 		fi
-		echo "mxserver-kernel-helper: download failed: $u" >&2
+		echo "mxserver-kernel-helper: $asset does not run/report $version on this CPU" >&2
 	done
-	if [ "$downloaded" -ne 1 ]; then
-		return 1
-	fi
-	if ! gzip -dc "$tmp.gz" >"$tmp"; then
-		echo "mxserver-kernel-helper: decompress failed" >&2
-		return 1
-	fi
-	rm -f "$tmp.gz"
-	chmod 0755 "$tmp"
-	if ! "$tmp" -v 2>/dev/null | grep -q " $version "; then
-		echo "mxserver-kernel-helper: downloaded binary does not report $version" >&2
+	if [ "$verified" -ne 1 ]; then
 		return 1
 	fi
 	if [ -x "$MIHOMO" ]; then

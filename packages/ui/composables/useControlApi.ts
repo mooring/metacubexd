@@ -195,8 +195,13 @@ export function useControlApi() {
     // downloads/persists/live-swaps it (the kernel restarts) and echoes { ok }.
     getKernelVersions: () =>
       client.get('kernel/versions').json<KernelVersions>(),
+    // No client timeout: the switch downloads ~23MB server-side,
+    // which takes minutes on slow mirrors (15s default always
+    // "timed out" while the server kept working).
     switchKernel: (version: string) =>
-      client.post('kernel/switch', { json: { version } }).json<{ ok: true }>(),
+      client
+        .post('kernel/switch', { json: { version }, timeout: false })
+        .json<{ ok: true }>(),
     setKernelAutoUpdate: (enabled: boolean) =>
       client
         .post('kernel/auto-update', { json: { enabled } })

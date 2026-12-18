@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "{version} に切り替えました",
   "kernelVersionSwitchFailed": "カーネルバージョンの切り替えに失敗しました",
   "kernelVersionLoadFailed": "カーネルバージョンの読み込みに失敗しました",
+  "kernelAutoUpdate": "カーネル自動更新",
+  "kernelAutoUpdateDescription": "6時間ごとに新しい安定版 mihomo を確認し、現在の設定で検証してから自動で切り替えて mihomo を再起動します。失敗時はロールバックし、プロキシは止まりません。",
   "geoAssets": "GEO データベース",
   "geoAssetsDescription": "ルーティングルールに使用される最新の geoip / geosite / mmdb データベースをダウンロードします。",
   "geoUpdate": "GEO データベースを更新",

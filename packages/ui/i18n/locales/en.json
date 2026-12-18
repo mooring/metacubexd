@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "Switched to {version}",
   "kernelVersionSwitchFailed": "Failed to switch kernel version",
   "kernelVersionLoadFailed": "Failed to load kernel versions",
+  "kernelAutoUpdate": "Auto-update kernel",
+  "kernelAutoUpdateDescription": "Checks every 6 hours for a newer stable mihomo, validates it against the current config, then switches and restarts mihomo automatically. A failed update rolls back — the proxy keeps running.",
   "geoAssets": "GEO Databases",
   "geoAssetsDescription": "Download the latest geoip / geosite / mmdb databases used for routing rules.",
   "geoUpdate": "Update GEO databases",

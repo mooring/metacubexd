@@ -1,3 +1,4 @@
+import type { KernelAutoUpdate } from '~/types/control'
 // packages/ui/composables/useKernelVersions.ts
 import { toast } from 'vue-sonner'
 import { useControlApi } from './useControlApi'
@@ -25,6 +26,8 @@ export function useKernelVersions() {
   const selected = ref('')
   const loading = ref(false)
   const switching = ref(false)
+  const autoUpdate = ref<KernelAutoUpdate | undefined>(undefined)
+  const autoUpdateBusy = ref(false)
 
   const load = async () => {
     loading.value = true
@@ -33,6 +36,7 @@ export function useKernelVersions() {
       versions.value = res.versions
       current.value = res.current
       bundled.value = res.bundled
+      autoUpdate.value = res.autoUpdate
       // Default the <select> to the currently active version.
       selected.value = res.current ?? res.versions[0] ?? ''
     } catch (e) {
@@ -63,8 +67,24 @@ export function useKernelVersions() {
     }
   }
 
+  const setAutoUpdate = async (enabled: boolean) => {
+    autoUpdateBusy.value = true
+    try {
+      autoUpdate.value = await api.setKernelAutoUpdate(enabled)
+    } catch (e) {
+      toast.error(t('kernelVersionSwitchFailed'), {
+        description: e instanceof Error ? e.message : String(e),
+      })
+    } finally {
+      autoUpdateBusy.value = false
+    }
+  }
+
   return {
     available,
+    autoUpdate,
+    autoUpdateBusy,
+    setAutoUpdate,
     versions,
     current,
     bundled,

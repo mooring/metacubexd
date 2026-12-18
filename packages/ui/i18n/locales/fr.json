@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "Basculé vers {version}",
   "kernelVersionSwitchFailed": "Échec du changement de version du noyau",
   "kernelVersionLoadFailed": "Échec du chargement des versions du noyau",
+  "kernelAutoUpdate": "Mise à jour automatique du noyau",
+  "kernelAutoUpdateDescription": "Vérifie toutes les 6 heures une version stable plus récente de mihomo, la valide avec la configuration actuelle, puis bascule et redémarre mihomo automatiquement. En cas d'échec, retour en arrière — le proxy continue de fonctionner.",
   "geoAssets": "Bases de données GEO",
   "geoAssetsDescription": "Téléchargez les dernières bases de données geoip / geosite / mmdb utilisées pour les règles de routage.",
   "geoUpdate": "Mettre à jour les bases GEO",

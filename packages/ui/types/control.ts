@@ -127,6 +127,17 @@ export interface KernelVersions {
   versions: string[]
   current?: string
   bundled: string
+  autoUpdate?: KernelAutoUpdate
+}
+
+// Kernel auto-update: the agent checks for a newer stable mihomo
+// every 6h and switches transactionally (preflight against the
+// current config, rollback on start failure, mihomo auto-restarted).
+export interface KernelAutoUpdate {
+  enabled: boolean
+  latest?: string
+  lastCheck?: string
+  lastResult?: string
 }
 
 // POST /api/control/geo/update (capability-gated 'geo-assets'). Downloads the

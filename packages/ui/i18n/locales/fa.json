@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "به {version} تغییر یافت",
   "kernelVersionSwitchFailed": "تغییر نسخه هسته ناموفق بود",
   "kernelVersionLoadFailed": "بارگذاری نسخه‌های هسته ناموفق بود",
+  "kernelAutoUpdate": "به‌روزرسانی خودکار هسته",
+  "kernelAutoUpdateDescription": "هر ۶ ساعت نسخهٔ پایدار جدیدتر mihomo را بررسی می‌کند، آن را با پیکربندی فعلی اعتبارسنجی می‌کند، سپس به‌طور خودکار جابه‌جا شده و mihomo را راه‌اندازی مجدد می‌کند. در صورت شکست، به نسخهٔ قبلی برمی‌گردد و پروکسی ادامه می‌یابد.",
   "geoAssets": "پایگاه‌های داده GEO",
   "geoAssetsDescription": "آخرین پایگاه‌های داده geoip / geosite / mmdb مورد استفاده برای قوانین مسیریابی را دانلود کنید.",
   "geoUpdate": "به‌روزرسانی پایگاه‌های داده GEO",

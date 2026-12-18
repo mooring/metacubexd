@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "已切换到 {version}",
   "kernelVersionSwitchFailed": "切换内核版本失败",
   "kernelVersionLoadFailed": "加载内核版本失败",
+  "kernelAutoUpdate": "自动更新内核",
+  "kernelAutoUpdateDescription": "每 6 小时检查一次 mihomo 稳定版，先用当前配置验证新内核，再自动切换并重启 mihomo。更新失败会自动回滚，代理不会中断。",
   "geoAssets": "GEO 数据库",
   "geoAssetsDescription": "下载用于路由规则的最新 geoip / geosite / mmdb 数据库。",
   "geoUpdate": "更新 GEO 数据库",

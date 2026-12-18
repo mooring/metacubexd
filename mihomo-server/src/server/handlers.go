@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"mxserver/src/autoswitch"
 	"mxserver/src/extend"
 	"mxserver/src/kernelver"
@@ -17,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -596,7 +594,7 @@ func (s *Server) handleKernelVersions(w http.ResponseWriter, r *http.Request) {
 		versions = append(versions, v)
 	}
 	kernelver.SortVersionsDesc(versions)
-	out := map[string]any{"versions": versions, "bundled": s.bundledVersion}
+	out := map[string]any{"versions": versions, "bundled": s.bundledVersion, "autoUpdate": s.loadAutoUpdate()}
 	if s.kernelVersion != "" {
 		out["current"] = s.kernelVersion
 	}
@@ -609,53 +607,4 @@ func (s *Server) applyKernelBin(path, version string) {
 	s.kernel.SetBin(path)
 	s.cfg.MihomoBin = path
 	s.kernelVersion = version
-}
-
-func (s *Server) handleKernelSwitch(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Version string `json:"version"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		util.WriteErr(w, http.StatusBadRequest, err)
-		return
-	}
-	if !kernelver.StableVersionRe.MatchString(req.Version) {
-		util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("invalid or non-stable version %q", req.Version))
-		return
-	}
-	s.switchMu.Lock()
-	defer s.switchMu.Unlock()
-
-	target := ""
-	if req.Version == s.bundledVersion && s.bundledBin != "" && util.FileExists(s.bundledBin) {
-		target = s.bundledBin
-	}
-	if target == "" && util.FileExists(kernelver.ManagedPath(s.cfg.DataDir, req.Version)) {
-		target = kernelver.ManagedPath(s.cfg.DataDir, req.Version)
-	}
-	if target == "" {
-		p, err := kernelver.Download(s.cfg.DataDir, req.Version)
-		if err != nil {
-			util.WriteErr(w, http.StatusBadGateway, err)
-			return
-		}
-		target = p
-	}
-
-	running, _ := s.kernel.Status()
-	if running {
-		s.kernel.Stop() //nolint:errcheck
-		time.Sleep(500 * time.Millisecond)
-	}
-	s.applyKernelBin(target, req.Version)
-	os.WriteFile(kernelver.ChoicePath(s.cfg.DataDir), []byte(req.Version+"\n"), 0o644) //nolint:errcheck
-	if running {
-		s.renderActive()
-		if err := s.kernel.Start(); err != nil {
-			util.WriteErr(w, http.StatusInternalServerError, fmt.Errorf("switched to %s but the kernel failed to start: %w", req.Version, err))
-			return
-		}
-	}
-	log.Printf("kernel switched to %s (%s)", req.Version, target)
-	util.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

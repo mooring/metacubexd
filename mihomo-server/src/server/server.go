@@ -55,6 +55,13 @@ type Server struct {
 	bundledBin     string
 	bundledVersion string
 	switchMu       sync.Mutex
+
+	// Kernel auto-update runtime status (persisted toggle lives in
+	// data/kernel-autoupdate.json; see kernelswitch.go).
+	autoMu         sync.Mutex
+	autoLatest     string
+	autoLastCheck  time.Time
+	autoLastResult string
 }
 
 // kernelState is the dashboard's KernelState shape (types/control.ts):
@@ -168,6 +175,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/control/kernel/recover", s.handleKernelRecover)
 	mux.HandleFunc("GET /api/control/kernel/versions", s.handleKernelVersions)
 	mux.HandleFunc("POST /api/control/kernel/switch", s.handleKernelSwitch)
+	mux.HandleFunc("POST /api/control/kernel/auto-update", s.handleKernelAutoUpdate)
 	mux.HandleFunc("GET /api/control/kernel/root-helper", s.handleGetRootKernel)
 	mux.HandleFunc("POST /api/control/kernel/root-helper", s.handleSetRootKernel)
 	mux.HandleFunc("GET /api/control/kernel/logs", s.handleKernelLogs)
@@ -399,8 +407,12 @@ func run(stop <-chan struct{}) {
 	if b, err := os.ReadFile(kernelver.ChoicePath(cfg.DataDir)); err == nil {
 		if v := strings.TrimSpace(string(b)); kernelver.StableVersionRe.MatchString(v) && v != srv.bundledVersion {
 			if p := kernelver.ManagedPath(cfg.DataDir, v); util.FileExists(p) {
-				srv.applyKernelBin(p, v)
-				log.Printf("kernel: using managed %s (%s)", v, p)
+				if got := kernelver.DetectVersion(p); got == v {
+					srv.applyKernelBin(p, v)
+					log.Printf("kernel: using managed %s (%s)", v, p)
+				} else {
+					log.Printf("kernel: managed %s reports %q — ignoring it, using bundled %s", v, got, srv.bundledVersion)
+				}
 			}
 		}
 	}
@@ -411,8 +423,20 @@ func run(stop <-chan struct{}) {
 	if cfg.Autostart && cfg.MihomoBin != "" && util.FileExists(srv.kernel.ConfigPath()) {
 		if err := srv.kernel.Start(); err != nil {
 			log.Printf("autostart: %v", err)
+			// A managed kernel that cannot start must not leave the
+			// service proxy-less: fall back to the bundled kernel,
+			// clear the persisted choice, and retry once.
+			if srv.kernelVersion != srv.bundledVersion && srv.bundledBin != "" {
+				log.Printf("autostart: falling back to bundled kernel %s", srv.bundledVersion)
+				srv.applyKernelBin(srv.bundledBin, srv.bundledVersion)
+				os.Remove(kernelver.ChoicePath(cfg.DataDir)) //nolint:errcheck
+				if err := srv.kernel.Start(); err != nil {
+					log.Printf("autostart: bundled kernel also failed: %v", err)
+				}
+			}
 		}
 	}
+	srv.startKernelAutoUpdate()
 
 	httpSrv := &http.Server{
 		Addr:    cfg.Addr,

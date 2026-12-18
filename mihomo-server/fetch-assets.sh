@@ -4,7 +4,7 @@
 #   ui/         - MetaCubeXD prebuilt UI (gh-pages build)
 set -e
 cd "$(dirname "$0")"
-MIHOMO_VERSION=${MIHOMO_VERSION:-v1.19.34}
+MIHOMO_VERSION=${MIHOMO_VERSION:-v1.19.35}
 case "$(uname -s)" in
   Darwin) OS=darwin ;;
   *)      OS=linux ;;

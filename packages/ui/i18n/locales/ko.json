@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "{version}(으)로 전환했습니다",
   "kernelVersionSwitchFailed": "커널 버전 전환에 실패했습니다",
   "kernelVersionLoadFailed": "커널 버전을 불러오지 못했습니다",
+  "kernelAutoUpdate": "커널 자동 업데이트",
+  "kernelAutoUpdateDescription": "6시간마다 새 안정 버전 mihomo를 확인하고 현재 설정으로 검증한 뒤 자동으로 전환하고 mihomo를 재시작합니다. 실패하면 롤백되어 프록시가 계속 동작합니다.",
   "geoAssets": "GEO 데이터베이스",
   "geoAssetsDescription": "라우팅 규칙에 사용되는 최신 geoip / geosite / mmdb 데이터베이스를 다운로드합니다.",
   "geoUpdate": "GEO 데이터베이스 업데이트",

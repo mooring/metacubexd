@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "Переключено на {version}",
   "kernelVersionSwitchFailed": "Не удалось переключить версию ядра",
   "kernelVersionLoadFailed": "Не удалось загрузить список версий ядра",
+  "kernelAutoUpdate": "Автообновление ядра",
+  "kernelAutoUpdateDescription": "Каждые 6 часов проверяет новую стабильную версию mihomo, проверяет её на текущей конфигурации, затем автоматически переключается и перезапускает mihomo. При сбое — откат, прокси продолжает работать.",
   "geoAssets": "Базы GEO",
   "geoAssetsDescription": "Загрузить актуальные базы geoip / geosite / mmdb для правил маршрутизации.",
   "geoUpdate": "Обновить базы GEO",

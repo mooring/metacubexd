@@ -14,6 +14,8 @@ const {
   selected,
   loading,
   switching,
+  autoUpdate,
+  autoUpdateBusy,
 } = kernelVersions
 const { available: geoAvailable, updating } = geo
 
@@ -80,6 +82,32 @@ onMounted(() => {
         >
           {{ t('kernelVersionSwitch') }}
         </Button>
+      </div>
+
+      <div
+        v-if="autoUpdate"
+        class="mt-4 border-t border-base-content/10 pt-3"
+      >
+        <label class="flex cursor-pointer items-center justify-between gap-2 text-sm">
+          <span class="font-medium">{{ t('kernelAutoUpdate') }}</span>
+          <input
+            type="checkbox"
+            class="toggle toggle-primary toggle-sm"
+            :checked="autoUpdate.enabled"
+            :disabled="autoUpdateBusy"
+            @change="
+              kernelVersions.setAutoUpdate(
+                ($event.target as HTMLInputElement).checked,
+              )
+            "
+          />
+        </label>
+        <p class="mt-1 text-xs text-base-content/60">
+          {{ t('kernelAutoUpdateDescription') }}
+        </p>
+        <p v-if="autoUpdate.lastResult" class="mt-1 text-xs text-base-content/60">
+          {{ autoUpdate.lastResult }}
+        </p>
       </div>
     </template>
 

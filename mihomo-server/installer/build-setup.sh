@@ -8,7 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."   # mihomo-server/
 
-MIHOMO_VERSION="${MIHOMO_VERSION:-v1.19.34}"
+MIHOMO_VERSION="${MIHOMO_VERSION:-v1.19.35}"
 WINTUN_VERSION="${WINTUN_VERSION:-0.14.1}"
 OUT="${1:-mxserver-setup.exe}"
 WORK="$(mktemp -d)"

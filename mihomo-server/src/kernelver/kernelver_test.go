@@ -85,3 +85,20 @@ func TestExtractZipExeNoExe(t *testing.T) {
 		t.Error("zip without an .exe entry must error")
 	}
 }
+
+func TestCompareVersions(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"v1.19.35", "v1.19.34", 1},
+		{"v1.19.34", "v1.19.35", -1},
+		{"v1.19.35", "v1.19.35", 0},
+		{"v1.20.0", "v1.19.99", 1},
+		{"v2.0.0", "v1.99.99", 1},
+	} {
+		if got := CompareVersions(c.a, c.b); got != c.want {
+			t.Errorf("CompareVersions(%s,%s)=%d want %d", c.a, c.b, got, c.want)
+		}
+	}
+}

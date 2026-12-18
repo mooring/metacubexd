@@ -9,6 +9,7 @@ import type {
   GeoSiteNamesResult,
   GeoSiteSearchResult,
   GeoUpdateResult,
+  KernelAutoUpdate,
   KernelState,
   KernelVersions,
   ProfileDetail,
@@ -196,6 +197,10 @@ export function useControlApi() {
       client.get('kernel/versions').json<KernelVersions>(),
     switchKernel: (version: string) =>
       client.post('kernel/switch', { json: { version } }).json<{ ok: true }>(),
+    setKernelAutoUpdate: (enabled: boolean) =>
+      client
+        .post('kernel/auto-update', { json: { enabled } })
+        .json<KernelAutoUpdate>(),
 
     // Geo assets (capability-gated 'geo-assets'). POST downloads the geoip/
     // geosite/mmdb databases into the kernel home dir and echoes { ok, files }.

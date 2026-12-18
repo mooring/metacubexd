@@ -46,9 +46,34 @@ func SortVersionsDesc(vs []string) {
 	})
 }
 
-// DetectVersion runs `<bin> -v` and extracts the vX.Y.Z token.
+// CompareVersions orders two stable vX.Y.Z tags: -1, 0, or 1.
+func CompareVersions(a, b string) int {
+	parts := func(v string) [3]int {
+		m := StableVersionRe.FindStringSubmatch(v)
+		var p [3]int
+		for i := 0; i < 3 && m != nil; i++ {
+			p[i], _ = strconv.Atoi(m[i+1])
+		}
+		return p
+	}
+	pa, pb := parts(a), parts(b)
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			if pa[i] < pb[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+// DetectVersion runs `<bin> -v` and extracts the vX.Y.Z token. The
+// timeout keeps a hung/corrupt binary from blocking a switch or boot.
 func DetectVersion(bin string) string {
-	out, err := exec.Command(bin, "-v").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "-v").Output()
 	if err != nil {
 		return ""
 	}

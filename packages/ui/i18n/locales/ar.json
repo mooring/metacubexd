@@ -536,6 +536,8 @@
   "kernelVersionSwitched": "تم التبديل إلى {version}",
   "kernelVersionSwitchFailed": "تعذّر تبديل إصدار النواة",
   "kernelVersionLoadFailed": "تعذّر تحميل إصدارات النواة",
+  "kernelAutoUpdate": "تحديث النواة تلقائيًا",
+  "kernelAutoUpdateDescription": "يتحقق كل 6 ساعات من إصدار مستقر أحدث من mihomo، ويتحقق منه مقابل الإعداد الحالي، ثم يبدّل ويعيد تشغيل mihomo تلقائيًا. عند فشل التحديث يتم التراجع ويستمر البروكسي.",
   "geoAssets": "قواعد بيانات GEO",
   "geoAssetsDescription": "تنزيل أحدث قواعد بيانات geoip وgeosite وmmdb المستخدمة في قواعد التوجيه.",
   "geoUpdate": "تحديث قواعد بيانات GEO",

@@ -164,6 +164,13 @@ do_install_kernel() {
 	assets="mihomo-$os-$arch-$version.gz"
 	if [ "$arch" = amd64 ]; then
 		assets="$assets mihomo-$os-amd64-compatible-$version.gz"
+		# No AVX2 -> plain build cannot exec; go straight to
+		# -compatible instead of downloading 22MB to watch it fail.
+		if [ "$os" = linux ] && ! grep -qw avx2 /proc/cpuinfo 2>/dev/null; then
+			assets="mihomo-$os-amd64-compatible-$version.gz"
+		elif [ "$os" = darwin ] && ! sysctl -n machdep.cpu.leaf7_features 2>/dev/null | grep -qiw AVX2; then
+			assets="mihomo-$os-amd64-compatible-$version.gz"
+		fi
 	fi
 	verified=0
 	for asset in $assets; do

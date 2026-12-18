@@ -57,37 +57,9 @@ func (s *Server) switchKernel(version string) error {
 	rootMode := s.kernel.HelperPath() != ""
 	prevBin, prevVersion := s.kernel.Bin(), s.kernelVersion
 
-	// The root-mode helper only ever fetches the plain v3 asset, so on an
-	// older CPU it would install a binary that cannot run at all. The
-	// managed download above is the level-correct one — point the
-	// supervisor at it instead of replacing RootBin.
-	if rootMode && kernelver.HostBaseline() != "v3" {
-		if _, err := kernelver.Download(s.cfg.DataDir, version); err != nil {
-			return err
-		}
-		running, _ := s.kernel.Status()
-		if running {
-			if err := s.kernel.Stop(); err != nil {
-				return fmt.Errorf("stopping current kernel: %w", err)
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-		s.applyKernelBin(kernelver.ManagedPath(s.cfg.DataDir, version), version)
-		if running {
-			if err := s.kernel.Start(); err != nil {
-				s.applyKernelBin(prevBin, prevVersion)
-				if rbErr := s.kernel.Start(); rbErr != nil {
-					return fmt.Errorf("kernel %s failed to start (%v) and rollback to %s also failed: %w", version, err, prevVersion, rbErr)
-				}
-				return fmt.Errorf("kernel %s failed to start, rolled back to %s: %w", version, prevVersion, err)
-			}
-		}
-		if err := os.WriteFile(kernelver.ChoicePath(s.cfg.DataDir), []byte(version+"\n"), 0o644); err != nil {
-			log.Printf("kernel: persist choice %s: %v", version, err)
-		}
-		log.Printf("kernel switched to %s (%s, managed — root kernel mode needs an x86-v3 CPU for the helper)", version, kernelver.ManagedPath(s.cfg.DataDir, version))
-		return nil
-	}
+	// Root mode replaces RootBin via the helper's install-kernel,
+	// which picks the CPU-correct asset (plain v3, or -compatible
+	// on older CPUs) — same selection as the managed download above.
 
 	// Preflight with the NEW binary against the config it would run:
 	// re-render first (validates with the current binary and keeps

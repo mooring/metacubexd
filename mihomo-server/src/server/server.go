@@ -344,7 +344,7 @@ func run(stop <-chan struct{}) {
 	flag.StringVar(&cfg.ProfilesDir, "profiles", util.EnvOr("MX_PROFILES", defProfiles), "profile store dir")
 	flag.StringVar(&cfg.UIDir, "ui", util.EnvOr("MX_UI", defUI), "MetaCubeXD static UI dir")
 	flag.StringVar(&cfg.MihomoBin, "mihomo", util.EnvOr("MIHOMO_BIN", ""), "path to the mihomo binary")
-	flag.StringVar(&cfg.APIAddr, "api-addr", util.EnvOr("CLASH_API_ADDR", "0.0.0.0:9090"), "external-controller for the active config")
+	flag.StringVar(&cfg.APIAddr, "api-addr", util.EnvOr("CLASH_API_ADDR", "127.0.0.1:9090"), "external-controller for the active config")
 	flag.BoolVar(&cfg.Validate, "validate", true, "run `mihomo -t` before activating a config")
 	flag.BoolVar(&cfg.Autostart, "autostart", true, "start the kernel on boot (with the bootstrap config when no profile is active)")
 	flag.StringVar(&cfg.EnvFile, "env", envFile, "mxserver.env path (loaded before flag defaults; re-read on kernel restart)")

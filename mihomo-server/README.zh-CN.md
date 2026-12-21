@@ -83,10 +83,13 @@ CONTROL_TOKEN=<token> CLASH_SECRET=<secret> MX_ADDR=:8081 \
   受限时可手动放入 `geoip.metadb`。
 
 参数：`-addr :8080`、`-data ./data`、`-profiles ./profiles`、
-`-ui ./ui`、`-mihomo <path>`、`-api-addr 0.0.0.0:9090`、
+`-ui ./ui`、`-mihomo <path>`、`-api-addr 127.0.0.1:9090`、
 `-validate=true`、`-autostart=true`、`-env <path>`。每个参数都有
 环境变量对应（`MX_ADDR`、`MX_DATA`、`MX_PROFILES`、`MX_UI`、
-`MIHOMO_BIN`、`CLASH_API_ADDR`、`MX_ENV_FILE`）。
+`MIHOMO_BIN`、`CLASH_API_ADDR`、`MX_ENV_FILE`）。内核 API 默认只监听
+本机回环地址；只有当浏览器在另一台机器上、需要直连内核时，才在
+`mxserver.env` 里设置 `CLASH_API_ADDR=0.0.0.0:9090`，否则用 SSH
+隧道转发到 `127.0.0.1:9090` 即可。
 
 env 文件（`mxserver.env`：`MX_ADDR`、`CONTROL_TOKEN`、
 `CLASH_SECRET`；LF 或 CRLF 都能解析）搜索顺序：先

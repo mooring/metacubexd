@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.280.4](https://github.com/MetaCubeX/metacubexd/compare/v1.280.3...v1.280.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ui:** hide unset rule statistics timestamps ([#2317](https://github.com/MetaCubeX/metacubexd/issues/2317)) ([695477d](https://github.com/MetaCubeX/metacubexd/commit/695477d773ea5d140658da6f1cb0f9fccd74a614))
+
+## [1.280.3](https://github.com/MetaCubeX/metacubexd/compare/v1.280.2...v1.280.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **desktop:** restore Overview and Connections when the TUN helper owns Mihomo ([#2315](https://github.com/MetaCubeX/metacubexd/issues/2315)) ([40c759b](https://github.com/MetaCubeX/metacubexd/commit/40c759b05d606190da712c4a1de3b8ccc662ef1f))
+
 ## [1.280.2](https://github.com/MetaCubeX/metacubexd/compare/v1.280.1...v1.280.2) (2026-12-14)
 
 

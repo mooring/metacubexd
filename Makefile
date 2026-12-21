@@ -14,20 +14,34 @@ BUN ?= bun
 GO  ?= go
 SERVER_DIR := mihomo-server
 
-.PHONY: help install dev build ui assets server run test check clean distclean install-server uninstall-server
+.PHONY: help check-node install dev build ui assets server run test check clean distclean install-server uninstall-server
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
 # ---------------------------------------------------------------- dashboard
 
-install: ## Install workspace dependencies (Bun)
+# @vite-pwa/nuxt's postinstall (`nuxt prepare`) imports findPackageJSON
+# from node:module: Bun does not implement it (oven-sh/bun#23898),
+# Node >= 22.14 does. Without Node on PATH, bun install runs the
+# postinstall under Bun and fails with a cryptic SyntaxError, so
+# check up front and say what to install instead.
+check-node:
+	@node -e "process.exit(typeof require('node:module').findPackageJSON === 'function' ? 0 : 1)" 2>/dev/null || { \
+		echo "error: Node >= 22.14 (24 recommended, see .node-version) is required on PATH." >&2; \
+		echo "Bun alone cannot run the UI postinstall (nuxt prepare): it needs" >&2; \
+		echo "node:module findPackageJSON, which Bun does not implement." >&2; \
+		echo "Fix: run 'mise install' in this repo (pins node + bun + go)," >&2; \
+		echo "or install Node 24, then retry." >&2; \
+		exit 1; }
+
+install: check-node ## Install workspace dependencies (Bun)
 	$(BUN) install
 
-dev: ## Run the dashboard dev server (connect it to an existing mihomo)
+dev: check-node ## Run the dashboard dev server (connect it to an existing mihomo)
 	$(BUN) run dev
 
-build: ## Build the dashboard static output (packages/ui/.output/public)
+build: check-node ## Build the dashboard static output (packages/ui/.output/public)
 	$(BUN) run build:ui
 
 ui: build ## Build the dashboard and install it as the Go server's UI

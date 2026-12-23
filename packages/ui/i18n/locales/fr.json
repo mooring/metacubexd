@@ -777,5 +777,7 @@
   "dnsYamlObjectRequired": "Utilisez un objet YAML contenant uniquement le bloc dns (ou {'{}'} pour le supprimer).",
   "dnsYamlInvalid": "YAML invalide. Corrigez le brouillon DNS avant de l’appliquer.",
   "dnsValidationFailed": "La validation de la configuration composée a échoué. Consultez les diagnostics dans l’éditeur complet.",
-  "dnsLoading": "Chargement de la configuration DNS…"
+  "dnsLoading": "Chargement de la configuration DNS…",
+  "serverSideAddress": "Résoudre sur l'hôte mxserver",
+  "serverSideAddressHint": "L'adresse ci-dessous est composée par mxserver sur sa propre machine : 127.0.0.1:9090 désigne le noyau du serveur, pas celui de cet appareil. L'URL ci-dessus est l'adresse de mxserver."
 }

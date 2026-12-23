@@ -777,5 +777,7 @@
   "dnsYamlObjectRequired": "Use a YAML mapping containing only the dns mapping (or {'{}'} to remove it).",
   "dnsYamlInvalid": "Invalid YAML. Correct the DNS draft before applying.",
   "dnsValidationFailed": "The composed configuration failed validation. Review the full Profile editor for diagnostics.",
-  "dnsLoading": "Loading DNS configuration…"
+  "dnsLoading": "Loading DNS configuration…",
+  "serverSideAddress": "Resolve on mxserver host",
+  "serverSideAddressHint": "The address below is dialed by mxserver on its own machine — 127.0.0.1:9090 means the server's kernel, not this device's. Endpoint URL above is the mxserver address."
 }

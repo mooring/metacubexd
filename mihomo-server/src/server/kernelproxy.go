@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"strconv"
 	"strings"
 )
 
@@ -40,18 +41,58 @@ func kernelProxyTarget(apiAddr string) string {
 // API, stripping the prefix. httputil.ReverseProxy handles the
 // WebSocket upgrade used by /traffic, /memory, /logs and
 // /connections; FlushInterval -1 streams responses immediately.
+// parseServerSideTarget validates a user-supplied server-side
+// address ("127.0.0.1:9090") that mxserver should dial from its own
+// host, so a dashboard on another machine can reach a kernel that
+// only listens on the server's loopback. Loopback hosts only —
+// anything else would turn mxserver into an SSRF relay into its LAN.
+func parseServerSideTarget(addr string) (string, bool) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", false
+	}
+	switch host {
+	case "127.0.0.1", "localhost", "::1":
+	default:
+		return "", false
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return "", false
+	}
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port), true
+}
+
 func (s *Server) kernelProxyHandler() http.Handler {
 	target := kernelProxyTarget(s.cfg.APIAddr)
 	proxy := &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
+			// Optional server-side target segment:
+			// /api/kernel/@127.0.0.1:9090/version dials that loopback
+			// address from THIS host (the mxserver machine), not from
+			// the browser's machine. Invalid/non-loopback targets fall
+			// back to the managed kernel address.
+			tgt := target
+			path := strings.TrimPrefix(pr.In.URL.Path, kernelProxyPath)
+			if strings.HasPrefix(path, "/@") {
+				rest := path[2:]
+				seg, tail, _ := strings.Cut(rest, "/")
+				if parsed, ok := parseServerSideTarget(seg); ok {
+					tgt = parsed
+					path = "/" + tail
+				}
+			}
 			pr.Out.URL.Scheme = "http"
-			pr.Out.URL.Host = target
-			pr.Out.URL.Path = strings.TrimPrefix(pr.In.URL.Path, kernelProxyPath)
+			pr.Out.URL.Host = tgt
+			pr.Out.URL.Path = path
 			if pr.Out.URL.Path == "" {
 				pr.Out.URL.Path = "/"
 			}
-			pr.Out.Host = target
+			pr.Out.Host = tgt
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			w.Header().Set("Content-Type", "application/json")
@@ -59,7 +100,21 @@ func (s *Server) kernelProxyHandler() http.Handler {
 			fmt.Fprintf(w, `{"message":"kernel unreachable via mxserver proxy: %s"}`, err)
 		},
 	}
-	return proxy
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Reject an explicit non-loopback server-side target outright
+		// instead of silently proxying somewhere else.
+		path := strings.TrimPrefix(r.URL.Path, kernelProxyPath)
+		if strings.HasPrefix(path, "/@") {
+			seg, _, _ := strings.Cut(path[2:], "/")
+			if _, ok := parseServerSideTarget(seg); !ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprintf(w, `{"message":"server-side target must be a loopback address (127.0.0.1:port)"}`)
+				return
+			}
+		}
+		proxy.ServeHTTP(w, r)
+	})
 }
 
 // defaultBackendURL is what config.js hands the dashboard as its

@@ -777,5 +777,7 @@
   "dnsYamlObjectRequired": "YAML 顶层只能包含 dns 映射（或使用 {'{}'} 删除此段）。",
   "dnsYamlInvalid": "YAML 无效。请修正 DNS 草稿后再应用。",
   "dnsValidationFailed": "合成配置校验失败。请在完整配置编辑器中查看诊断。",
-  "dnsLoading": "正在读取 DNS 配置…"
+  "dnsLoading": "正在读取 DNS 配置…",
+  "serverSideAddress": "在 mxserver 所在机器上解析",
+  "serverSideAddressHint": "下面的地址由 mxserver 在它自己的机器上拨号——127.0.0.1:9090 指服务器本机的内核，不是这台设备的。上面的后端地址填 mxserver 的地址。"
 }

@@ -777,5 +777,7 @@
   "dnsYamlObjectRequired": "dns 매핑만 포함하는 YAML을 사용하세요 ({'{}'}로 삭제).",
   "dnsYamlInvalid": "잘못된 YAML입니다. 적용 전에 DNS 초안을 수정하세요.",
   "dnsValidationFailed": "합성된 구성 검증에 실패했습니다. 전체 편집기에서 진단을 확인하세요.",
-  "dnsLoading": "DNS 구성 불러오는 중…"
+  "dnsLoading": "DNS 구성 불러오는 중…",
+  "serverSideAddress": "mxserver 호스트에서 연결",
+  "serverSideAddressHint": "아래 주소는 mxserver가 자기 컴퓨터에서 접속합니다. 127.0.0.1:9090은 이 기기가 아닌 서버의 커널을 뜻합니다. 위 URL에는 mxserver 주소를 입력하세요."
 }

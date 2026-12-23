@@ -777,5 +777,7 @@
   "dnsYamlObjectRequired": "استخدم كائن YAML يحتوي على dns فقط (أو {'{}'} لإزالته).",
   "dnsYamlInvalid": "YAML غير صالح. صحّح مسودة DNS قبل التطبيق.",
   "dnsValidationFailed": "فشل التحقق من التهيئة المركّبة. راجع التشخيص في محرر ملف الإعداد الكامل.",
-  "dnsLoading": "جارٍ تحميل تهيئة DNS…"
+  "dnsLoading": "جارٍ تحميل تهيئة DNS…",
+  "serverSideAddress": "الاتصال من جهة مضيف mxserver",
+  "serverSideAddressHint": "العنوان أدناه يتصل به mxserver من جهازه هو؛ 127.0.0.1:9090 يعني نواة الخادم لا نواة هذا الجهاز. الرابط أعلاه هو عنوان mxserver."
 }

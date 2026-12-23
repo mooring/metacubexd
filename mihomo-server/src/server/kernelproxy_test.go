@@ -72,3 +72,24 @@ func TestDefaultBackendURLUsesRequestHost(t *testing.T) {
 		t.Errorf("defaultBackendURL (https) = %q, want %q", got, want)
 	}
 }
+
+func TestParseServerSideTarget(t *testing.T) {
+	for addr, want := range map[string]string{
+		"127.0.0.1:9090": "127.0.0.1:9090",
+		"localhost:9091": "127.0.0.1:9091",
+		"[::1]:9090":     "[::1]:9090",
+	} {
+		got, ok := parseServerSideTarget(addr)
+		if !ok || got != want {
+			t.Errorf("parseServerSideTarget(%q) = %q,%v want %q,true", addr, got, ok, want)
+		}
+	}
+	for _, addr := range []string{
+		"192.168.0.19:9090", "0.0.0.0:9090", "example.com:9090",
+		"127.0.0.1:0", "127.0.0.1:99999", "127.0.0.1", "127.0.0.1:abc", "",
+	} {
+		if got, ok := parseServerSideTarget(addr); ok {
+			t.Errorf("parseServerSideTarget(%q) = %q,true want rejected", addr, got)
+		}
+	}
+}

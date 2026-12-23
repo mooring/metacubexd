@@ -22,6 +22,18 @@ const formData = reactive({
   url: '',
   secret: '',
   includeCredentials: false,
+  // Server-side mode: the address below is dialed by mxserver on ITS
+  // host (e.g. 127.0.0.1:9090 = the server's loopback kernel), not
+  // by this browser. Stored endpoint URL becomes
+  // <mxserver origin>/api/kernel/@<address>.
+  serverSide: false,
+  serverSideAddr: '127.0.0.1:9090',
+})
+
+const effectiveURL = computed(() => {
+  if (!formData.serverSide) return formData.url
+  const origin = (formData.url || currentOrigin.value).replace(/\/+$/, '')
+  return `${origin}/api/kernel/@${formData.serverSideAddr.trim()}`
 })
 
 // Once the user touches the form, a lucky background default-probe hit must not
@@ -103,7 +115,15 @@ defineExpose({
   selectEndpoint: (id: string) => {
     const endpoint = endpointStore.endpointList.find((e) => e.id === id)
     if (endpoint) {
-      formData.url = endpoint.url
+      const m = endpoint.url.match(/^(.*)\/api\/kernel\/@([^/]+)$/)
+      if (m) {
+        formData.serverSide = true
+        formData.url = m[1]
+        formData.serverSideAddr = m[2]
+      } else {
+        formData.serverSide = false
+        formData.url = endpoint.url
+      }
       formData.secret = endpoint.secret
       formData.includeCredentials = Boolean(endpoint.includeCredentials)
     }
@@ -148,7 +168,7 @@ defineExpose({
     <form
       class="flex flex-col gap-5"
       @submit.prevent="
-        connect(formData.url, formData.secret, {
+        connect(effectiveURL, formData.secret, {
           includeCredentials: formData.includeCredentials,
         })
       "
@@ -191,6 +211,35 @@ defineExpose({
             :value="endpoint.url"
           />
         </datalist>
+      </div>
+
+      <!-- Server-side address: dialed by mxserver on its own host -->
+      <div class="flex flex-col gap-1.5">
+        <label
+          class="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-base-content"
+          for="server-side"
+        >
+          <span>{{ t('serverSideAddress') }}</span>
+          <input
+            id="server-side"
+            v-model="formData.serverSide"
+            type="checkbox"
+            class="toggle toggle-primary toggle-sm"
+            aria-describedby="server-side-hint"
+          />
+        </label>
+        <p id="server-side-hint" class="text-xs text-base-content/80">
+          {{ t('serverSideAddressHint') }}
+        </p>
+        <input
+          v-if="formData.serverSide"
+          v-model="formData.serverSideAddr"
+          type="text"
+          class="w-full rounded-lg border border-base-content/15 bg-base-100 px-4 py-3 text-base text-base-content transition-colors duration-200 placeholder:text-base-content/80"
+          placeholder="127.0.0.1:9090"
+          autocomplete="off"
+          spellcheck="false"
+        />
       </div>
 
       <!-- Hidden username field for password managers -->

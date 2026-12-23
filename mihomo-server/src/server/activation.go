@@ -224,12 +224,13 @@ func (s *Server) ensureConfigAuth() {
 		return
 	}
 	content := string(b)
+	want := render.ControllerAddr(s.cfg.APIAddr)
 	if strings.Contains(content, "\nsecret: "+s.cfg.Secret+"\n") &&
-		strings.Contains(content, "\nexternal-controller: "+s.cfg.APIAddr+"\n") {
+		strings.Contains(content, "\nexternal-controller: "+want+"\n") {
 		return
 	}
 	if strings.HasPrefix(content, "secret: "+s.cfg.Secret+"\n") &&
-		strings.Contains(content, "\nexternal-controller: "+s.cfg.APIAddr+"\n") {
+		strings.Contains(content, "\nexternal-controller: "+want+"\n") {
 		return
 	}
 	s.syncConfigAuthFallback()
@@ -249,12 +250,15 @@ func (s *Server) syncConfigAuthFallback() {
 
 // syncConfigAuth rewrites the top-level secret and
 // external-controller lines of a config file in place, adding them
-// when missing. Other lines are preserved verbatim.
+// when missing. Other lines are preserved verbatim. The controller is
+// written through render.ControllerAddr so an existing loopback bind
+// is widened like a freshly rendered config's is.
 func syncConfigAuth(path, apiAddr, secret string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
+	apiAddr = render.ControllerAddr(apiAddr)
 	lines := strings.Split(string(b), "\n")
 	seenSecret, seenController := false, false
 	for i, line := range lines {

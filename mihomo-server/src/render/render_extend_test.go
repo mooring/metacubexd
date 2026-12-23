@@ -45,3 +45,27 @@ func TestRenderContentProfileExtendPriority(t *testing.T) {
 		}
 	}
 }
+
+// A loopback -api-addr must be widened to all interfaces in the
+// rendered config: with `external-controller: 127.0.0.1:9090` a
+// dashboard loaded from another host gets "Backend unreachable"
+// (observed on macOS 2026-12-23). An explicit non-loopback bind is
+// kept as written.
+func TestRenderContentControllerBind(t *testing.T) {
+	raw := []byte("mixed-port: 7890\nrules:\n  - MATCH,DIRECT\n")
+	for apiAddr, want := range map[string]string{
+		"127.0.0.1:9090":   "0.0.0.0:9090",
+		"localhost:9090":   "0.0.0.0:9090",
+		"0.0.0.0:9090":     "0.0.0.0:9090",
+		"[::1]:9090":       "0.0.0.0:9090",
+		"192.168.0.3:9090": "192.168.0.3:9090",
+	} {
+		out, err := RenderContent(raw, nil, extend.Config{}, extend.Config{}, autoswitch.Config{}, map[string]any{}, apiAddr, "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out), "external-controller: "+want+"\n") {
+			t.Errorf("api-addr %q: want external-controller %q, got:\n%s", apiAddr, want, out)
+		}
+	}
+}

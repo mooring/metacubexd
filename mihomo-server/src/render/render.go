@@ -10,6 +10,7 @@ import (
 	"mxserver/src/overrides"
 	"mxserver/src/profiles"
 	"mxserver/src/util"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,6 +21,23 @@ import (
 
 	"gopkg.in/yaml.v3"
 )
+
+// ControllerAddr turns the server's -api-addr into the listen address
+// mihomo should bind its external-controller to: loopback binds are
+// widened to all interfaces so a browser on another host can reach the
+// kernel API through this server's UI address, while an explicit
+// non-loopback bind is left alone.
+func ControllerAddr(apiAddr string) string {
+	host, port, err := net.SplitHostPort(apiAddr)
+	if err != nil {
+		return apiAddr
+	}
+	switch host {
+	case "", "127.0.0.1", "localhost", "::1":
+		host = "0.0.0.0"
+	}
+	return net.JoinHostPort(host, port)
+}
 
 // buildConfig renders the active config for a profile: the stored YAML with
 // the controller address/secret injected and override rules prepended.
@@ -57,7 +75,12 @@ func RenderContent(raw []byte, ruleOverrides []string, ext, profileExt extend.Co
 			return nil, fmt.Errorf("config override %q: %w", k, err)
 		}
 	}
-	util.MapSet(root, "external-controller", util.StrNode(apiAddr))
+	// A loopback controller leaves every other machine — including a
+	// dashboard served from this server — unable to reach the kernel
+	// API ("Backend unreachable"). Bind it on all interfaces; the
+	// injected secret is what keeps it private. A non-loopback -api-addr
+	// is honoured as written.
+	util.MapSet(root, "external-controller", util.StrNode(ControllerAddr(apiAddr)))
 	util.MapSet(root, "secret", util.StrNode(secret))
 	ApplyDefaults(root)
 

@@ -41,14 +41,16 @@ describe('composables/useControlApi resolveControlConfig', () => {
     expect(cfg.token).toBeUndefined()
   })
 
-  it('uses the controlToken injected via config.js for the same-origin base (#2074)', () => {
+  it('uses the login token from localStorage, never config.js', () => {
     ;(globalThis as any).window = {
       location: { origin: 'http://192.168.5.30:8088' },
-      __METACUBEXD_CONFIG__: { defaultBackendURL: '', controlToken: 'test' },
+      __METACUBEXD_CONFIG__: { defaultBackendURL: '', controlToken: 'leaked' },
     }
+    localStorage.setItem('mxserver-control-token', 'stored')
     const cfg = resolveControlConfig()
     expect(cfg.base).toBe('http://192.168.5.30:8088/api/control')
-    expect(cfg.token).toBe('test')
+    expect(cfg.token).toBe('stored')
+    localStorage.removeItem('mxserver-control-token')
   })
 
   it('builds a ky client with the Authorization header when a token is present', () => {

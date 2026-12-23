@@ -230,7 +230,7 @@ func (st *Store) ImportSubscription(name, url string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(st.Path(name), body, 0o644); err != nil {
+	if err := util.WritePrivateFile(st.Path(name), body); err != nil {
 		return err
 	}
 	sc := st.LoadSidecar(name)

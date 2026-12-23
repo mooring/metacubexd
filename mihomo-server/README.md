@@ -94,9 +94,11 @@ Flags: `-addr :8080`, `-data ./data`, `-profiles ./profiles`, `-ui ./ui`,
 `-autostart=true`, `-env <path>`. Every flag has an env equivalent
 (`MX_ADDR`, `MX_DATA`, `MX_PROFILES`, `MX_UI`, `MIHOMO_BIN`,
 `CLASH_API_ADDR`, `MX_ENV_FILE`). The kernel API binds loopback by
-default; set `CLASH_API_ADDR=0.0.0.0:9090` in `mxserver.env` only
-when the dashboard browser runs on another machine and reaches the
-kernel directly (otherwise use an SSH tunnel to `127.0.0.1:9090`).
+default; mxserver reverse-proxies it same-origin at `/api/kernel`
+(HTTP + WebSocket, kernel secret still required) and `config.js`
+points the dashboard there, so only the UI port needs exposing.
+Set `CLASH_API_ADDR=0.0.0.0:9090` in `mxserver.env` only when a
+browser must reach the kernel directly on 9090.
 
 The env file (`mxserver.env`: `MX_ADDR`, `CONTROL_TOKEN`,
 `CLASH_SECRET`; LF or CRLF both parse) is searched at the

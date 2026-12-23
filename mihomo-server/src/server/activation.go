@@ -36,7 +36,7 @@ func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool
 	}
 	cfgPath := filepath.Join(s.cfg.DataDir, "config.yaml")
 	tmpPath := cfgPath + ".tmp"
-	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
+	if err := util.WritePrivateFile(tmpPath, out); err != nil {
 		return err
 	}
 	if err := render.ValidateConfigFile(s.cfg.MihomoBin, s.cfg.DataDir, s.cfg.Validate, tmpPath); err != nil {
@@ -46,7 +46,7 @@ func (s *Server) activateRendered(name string, forceRestart, startIfStopped bool
 	// Keep the previously working config as config.yaml.bak so the
 	// dashboard's rollback action has something to restore.
 	if cur, err := os.ReadFile(cfgPath); err == nil {
-		os.WriteFile(cfgPath+".bak", cur, 0o644) //nolint:errcheck
+		util.WritePrivateFile(cfgPath+".bak", cur) //nolint:errcheck
 	}
 	if err := os.Rename(tmpPath, cfgPath); err != nil {
 		return err
@@ -93,7 +93,7 @@ func (s *Server) renderBootstrap() error {
 		return err
 	}
 	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+	if err := util.WritePrivateFile(tmp, out); err != nil {
 		log.Printf("render bootstrap: %v", err)
 		return err
 	}
@@ -141,7 +141,7 @@ func (s *Server) renderActive() error {
 		return err
 	}
 	tmp := filepath.Join(s.cfg.DataDir, "config.yaml.tmp")
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+	if err := util.WritePrivateFile(tmp, out); err != nil {
 		log.Printf("render: %v", err)
 		return err
 	}
@@ -275,5 +275,5 @@ func syncConfigAuth(path, apiAddr, secret string) error {
 		head = append(head, "secret: "+secret)
 	}
 	lines = append(head, lines...)
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644)
+	return util.WritePrivateFile(path, []byte(strings.Join(lines, "\n")))
 }

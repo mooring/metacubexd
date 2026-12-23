@@ -102,7 +102,7 @@ func (s *Server) kernelState() kernelState {
 // serverVersion is reported to the dashboard in /api/control/info.
 const serverVersion = "1.1.0"
 
-var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "profile-extend", "autoswitch", "ui-update"}
+var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "kernel-proxy", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "profile-extend", "autoswitch", "ui-update"}
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	kernel := map[string]any{"bundled": s.cfg.MihomoBin != "", "path": s.cfg.MihomoBin}
@@ -198,23 +198,41 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/control/autoswitch", s.handleGetAutoSwitch)
 	mux.HandleFunc("PUT /api/control/autoswitch", s.handleSetAutoSwitch)
 
-	// config.js is how the dashboard learns the control token: serving
-	// it dynamically (instead of the static placeholder in the UI
-	// bundle) unlocks the management UI automatically for anyone who
-	// can load the dashboard — the all-in-one deployment model the UI
-	// was built for. The token still gates the API itself.
+	// Same-origin kernel API proxy: the kernel binds loopback by
+	// default, so browsers on other machines reach it through here
+	// (HTTP + WebSocket) instead of a directly exposed 9090. Not
+	// control-token authenticated — the kernel secret gates it,
+	// exactly as on a direct connection.
+	mux.Handle(kernelProxyPath+"/", s.kernelProxyHandler())
+
+	// config.js tells the dashboard where the same-origin kernel
+	// proxy is. It must NEVER carry the control token: serving it
+	// unauthenticated handed full control (profiles, root kernel,
+	// TUN) to anyone who could reach this port. The user types the
+	// token once at the dashboard login; it stays in localStorage.
 	mux.HandleFunc("GET /config.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprintf(w, "window.__METACUBEXD_CONFIG__ = {\"defaultBackendURL\":\"\",\"githubToken\":\"\",\"controlToken\":%q};\n", s.cfg.Token)
+		fmt.Fprintf(w, "window.__METACUBEXD_CONFIG__ = {\"defaultBackendURL\":%q,\"githubToken\":\"\",\"controlToken\":\"\"};\n", defaultBackendURL(r))
 	})
 
-	// Static MetaCubeXD UI with SPA fallback.
+	// Static MetaCubeXD UI with SPA fallback. index.html and the
+	// service worker must never be cached heuristically: after a UI
+	// update the browser would keep running the old bundle (old
+	// endpoint logic included) from cache/precache indefinitely.
+	// Hashed _nuxt assets are immutable and may cache forever.
 	fileServer := http.FileServer(http.Dir(s.cfg.UIDir))
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			http.NotFound(w, r)
 			return
+		}
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/_nuxt/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		case r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") ||
+			r.URL.Path == "/sw.js" || r.URL.Path == "/manifest.webmanifest":
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		if _, err := os.Stat(filepath.Join(s.cfg.UIDir, filepath.Clean(r.URL.Path))); err == nil {
 			fileServer.ServeHTTP(w, r)

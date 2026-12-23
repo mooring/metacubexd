@@ -197,6 +197,18 @@ func JSONToYAML(v any) (*yaml.Node, error) {
 	}
 }
 
+// WritePrivateFile writes a secret-bearing file (rendered config with
+// the kernel secret, stored profile with node credentials) as 0600.
+// os.WriteFile's perm only applies on creation, so an existing 0644
+// file is chmodded down too. On Windows the chmod is effectively a
+// no-op and the directory ACL governs, as before.
+func WritePrivateFile(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
+
 func FileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil

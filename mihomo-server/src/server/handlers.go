@@ -93,7 +93,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("not a valid mihomo YAML: %w", err))
 		return
 	}
-	if err := os.WriteFile(s.profiles.Path(name), []byte(content), 0o644); err != nil {
+	if err := util.WritePrivateFile(s.profiles.Path(name), []byte(content)); err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Server) handlePutProfile(w http.ResponseWriter, r *http.Request) {
 		util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("not a valid mihomo YAML: %w", err))
 		return
 	}
-	if err := os.WriteFile(s.profiles.Path(name), body, 0o644); err != nil {
+	if err := util.WritePrivateFile(s.profiles.Path(name), body); err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -147,7 +147,7 @@ func (s *Server) updateProfileJSON(w http.ResponseWriter, r *http.Request, name 
 			util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("not a valid mihomo YAML: %w", err))
 			return
 		}
-		if err := os.WriteFile(s.profiles.Path(name), []byte(*req.Content), 0o644); err != nil {
+		if err := util.WritePrivateFile(s.profiles.Path(name), []byte(*req.Content)); err != nil {
 			util.WriteErr(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -224,7 +224,7 @@ func (s *Server) handleDuplicateProfile(w http.ResponseWriter, r *http.Request) 
 	for i := 2; util.FileExists(s.profiles.Path(target)); i++ {
 		target = fmt.Sprintf("%s-%d", base, i)
 	}
-	if err := os.WriteFile(s.profiles.Path(target), content, 0o644); err != nil {
+	if err := util.WritePrivateFile(s.profiles.Path(target), content); err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -259,7 +259,7 @@ func (s *Server) handleImportURL(w http.ResponseWriter, r *http.Request) {
 		util.WriteErr(w, http.StatusBadGateway, err)
 		return
 	}
-	if err := os.WriteFile(s.profiles.Path(name), body, 0o644); err != nil {
+	if err := util.WritePrivateFile(s.profiles.Path(name), body); err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -385,7 +385,7 @@ func (s *Server) handleValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	render.EnsureGeodata(s.cfg.DataDir, false)
 	tmpPath := filepath.Join(s.cfg.DataDir, "validate.tmp.yaml")
-	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
+	if err := util.WritePrivateFile(tmpPath, out); err != nil {
 		fail(err)
 		return
 	}
@@ -521,7 +521,7 @@ func (s *Server) handleKernelRollback(w http.ResponseWriter, r *http.Request) {
 		util.WriteErr(w, http.StatusNotFound, fmt.Errorf("no backup config to roll back to"))
 		return
 	}
-	if err := os.WriteFile(cfgPath, bak, 0o644); err != nil {
+	if err := util.WritePrivateFile(cfgPath, bak); err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -542,10 +542,10 @@ func (s *Server) handleKernelRecover(w http.ResponseWriter, r *http.Request) {
 	}
 	cfgPath := filepath.Join(s.cfg.DataDir, "config.yaml")
 	if cur, err := os.ReadFile(cfgPath); err == nil {
-		os.WriteFile(cfgPath+".bak", cur, 0o644) //nolint:errcheck
+		util.WritePrivateFile(cfgPath+".bak", cur) //nolint:errcheck
 	}
 	tmpPath := cfgPath + ".tmp"
-	if err := os.WriteFile(tmpPath, out, 0o644); err != nil {
+	if err := util.WritePrivateFile(tmpPath, out); err != nil {
 		util.WriteErr(w, http.StatusInternalServerError, err)
 		return
 	}

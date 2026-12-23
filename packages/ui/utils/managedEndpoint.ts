@@ -91,6 +91,15 @@ export function createManagedEndpointCheck(
       // still match exactly; a public remote host is never accepted.
       if (endpoint.secret !== state.secret) return false
       const ep = new URL(endpoint.url)
+      // Same-origin kernel proxy (<mxserver origin>/api/kernel): the
+      // kernel binds loopback, mxserver reverse-proxies it, so this
+      // endpoint IS the managed kernel whatever port it listens on.
+      if (
+        ep.origin === new URL(window.location.origin).origin &&
+        ep.pathname.replace(/\/+$/, '') === '/api/kernel'
+      ) {
+        return true
+      }
       if (ep.port !== controller.port) return false
       if (isLoopbackHost(ep.hostname)) return true
       return (

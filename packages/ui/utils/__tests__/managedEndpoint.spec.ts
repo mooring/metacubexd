@@ -22,6 +22,15 @@ describe('createManagedEndpointCheck', () => {
     ).resolves.toBe(true)
   })
 
+  it('accepts the same-origin mxserver kernel proxy endpoint', async () => {
+    await expect(
+      check()({
+        url: `${window.location.origin}/api/kernel`,
+        secret: 's3cret',
+      }),
+    ).resolves.toBe(true)
+  })
+
   it('rejects a public remote endpoint even with the managed secret', async () => {
     await expect(
       check()({ url: 'http://remote.example.invalid:9090', secret: 's3cret' }),

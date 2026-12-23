@@ -87,9 +87,10 @@ CONTROL_TOKEN=<token> CLASH_SECRET=<secret> MX_ADDR=:8081 \
 `-validate=true`、`-autostart=true`、`-env <path>`。每个参数都有
 环境变量对应（`MX_ADDR`、`MX_DATA`、`MX_PROFILES`、`MX_UI`、
 `MIHOMO_BIN`、`CLASH_API_ADDR`、`MX_ENV_FILE`）。内核 API 默认只监听
-本机回环地址；只有当浏览器在另一台机器上、需要直连内核时，才在
-`mxserver.env` 里设置 `CLASH_API_ADDR=0.0.0.0:9090`，否则用 SSH
-隧道转发到 `127.0.0.1:9090` 即可。
+本机回环地址；mxserver 会在同源路径 `/api/kernel` 反向代理它
+（HTTP + WebSocket，仍需内核 secret），`config.js` 也会把面板默认
+后端指向那里，所以只需要对外开放 UI 端口。只有当浏览器必须直连
+9090 时，才在 `mxserver.env` 里设置 `CLASH_API_ADDR=0.0.0.0:9090`。
 
 env 文件（`mxserver.env`：`MX_ADDR`、`CONTROL_TOKEN`、
 `CLASH_SECRET`；LF 或 CRLF 都能解析）搜索顺序：先

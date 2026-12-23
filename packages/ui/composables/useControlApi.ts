@@ -28,6 +28,7 @@ import type {
 } from '~/types/control'
 // packages/ui/composables/useControlApi.ts
 import ky from 'ky'
+import { getStoredControlToken } from '~/utils/controlToken'
 
 // Profile validation can trigger Mihomo's first-run GEO database download.
 // Keep ordinary control requests on the client's 15s default. These finite
@@ -53,10 +54,11 @@ export function resolveControlConfig(): ControlConfig {
     return { base: stripTrailingSlash(bridge.base), token: bridge.token }
   }
   const origin = w?.location?.origin ? w.location.origin : ''
-  // All-in-One Server: the dashboard is served same-origin with the agent,
-  // and the server injects CONTROL_TOKEN into config.js so control unlocks
-  // automatically (#2074). Plain static deploys leave controlToken undefined.
-  const token = w?.__METACUBEXD_CONFIG__?.controlToken || undefined
+  // All-in-One Server: same-origin control API. The token comes from
+  // the dashboard login (localStorage), never from the server —
+  // config.js used to inject it, which gave full control to anyone
+  // who could reach the dashboard port.
+  const token = getStoredControlToken()
   return { base: `${stripTrailingSlash(origin)}/api/control`, token }
 }
 

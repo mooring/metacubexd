@@ -22,6 +22,56 @@ import (
 // restarts it. A bad new release must never take the proxy down —
 // worst case the switch is refused and the old kernel keeps serving.
 
+// repairDefaultKernel brings the kernel the build ships (kernel.DefaultVersion)
+// into line when it is missing or older: the managed copy under
+// <data>/kernels is used when the bundled binary is absent or behind,
+// and in root kernel mode the privileged path is replaced through the
+// helper. Every failure is a warning only — a kernel of another
+// version still serves the proxy.
+func (s *Server) repairDefaultKernel() {
+	want := kernel.DefaultVersion
+	if !kernelver.StableVersionRe.MatchString(want) {
+		return
+	}
+	if s.kernelVersion == want {
+		return
+	}
+	if s.bundledBin != "" && !util.FileExists(s.bundledBin) {
+		s.applyKernelBin("", "")
+	}
+	// The managed copy is the fallback that needs no privilege; take
+	// it when it is the default version (switchKernel downloads it).
+	if p := kernelver.ManagedPath(s.cfg.DataDir, want); util.FileExists(p) &&
+		kernelver.DetectVersion(p) == want {
+		if s.kernel.Bin() == "" || kernelver.DetectVersion(s.kernel.Bin()) != want {
+			s.applyKernelBin(p, want)
+			log.Printf("kernel: using managed %s (%s)", want, p)
+			return
+		}
+	}
+	// Root mode: the helper owns /usr/local/bin/mihomo, so ask it for
+	// the default release. install-kernel replaces the binary while the
+	// kernel keeps running; the next start picks it up.
+	if s.kernel.HelperPath() != "" {
+		out, err := exec.Command("sudo", "-n", s.kernel.HelperPath(), "install-kernel", want).CombinedOutput()
+		if err != nil {
+			log.Printf("kernel: %s install failed (staying on %s): %v — %s", want, s.kernelVersion, err, strings.TrimSpace(string(out)))
+			return
+		}
+		s.applyKernelBin(kernel.RootBin, want)
+		log.Printf("kernel: installed %s at %s via the root helper", want, kernel.RootBin)
+		return
+	}
+	// User mode: fetch it, then switch to it through the normal path.
+	if _, err := kernelver.Download(s.cfg.DataDir, want); err != nil {
+		log.Printf("kernel: %s download failed (staying on %s): %v", want, s.kernelVersion, err)
+		return
+	}
+	if err := s.switchKernel(want); err != nil {
+		log.Printf("kernel: switch to %s failed (staying on %s): %v", want, s.kernelVersion, err)
+	}
+}
+
 // switchKernel downloads (if needed), preflights, and switches to
 // version, preserving the running/stopped state. On error the
 // previous kernel is left running (or restored) and the persisted

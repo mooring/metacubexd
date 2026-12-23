@@ -50,7 +50,7 @@ mxserver/
     uiupdate/          从 GitHub Releases 原地更新 UI 包
     util/              YAML 节点辅助、JSON/日志管道
   mxserver-bin       编译好的 linux/amd64 二进制（重建：go build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .）
-  bin/mihomo         mihomo v1.19.34 linux/amd64（按你的架构/版本替换）
+  bin/mihomo         mihomo v1.19.35 linux/amd64（默认内核版本，见 kernel.DefaultVersion，由 fetch-assets.sh 下载）
   ui/                预构建 MetaCubeXD（gh-pages 构建）
   profiles/          你的 profile 存储（git 中为空；profile 永不提交）
   data/              运行时创建：config.yaml、active.txt、mihomo.log、geo 缓存
@@ -242,7 +242,11 @@ enabled, protocols}}}`）。keyword 是代理页该组查找框文本
   公共镜像前缀兜底；安装前校验二进制报告的版本一致），替换并
   重启内核。已管理内核在 `<data>/kernels/`；选择持久化在
   `<data>/kernel.txt` 并在启动时重新应用。切回内置版本无需
-  下载。
+  下载。构建默认的内核版本是 `kernel.DefaultVersion`（`v1.19.35`，
+  与 `fetch-assets.sh`、`installer/build-setup.sh` 和 root helper 的
+  `install-kernel` 共用）：启动时会校验运行中的内核，缺失或更旧时
+  自动安装默认版本（root 内核模式下走 root helper），失败不影响
+  现有代理。
 
 ## 安装（系统级）
 

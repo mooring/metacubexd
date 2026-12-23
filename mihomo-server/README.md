@@ -51,7 +51,7 @@ mxserver/
     uiupdate/          in-place UI bundle update from GitHub Releases
     util/              YAML node helpers, JSON/log plumbing
   mxserver-bin       compiled linux/amd64 binary (rebuild: go build -ldflags "-s -w" -buildvcs=false -trimpath -o mxserver-bin .)
-  bin/mihomo         mihomo v1.19.34 linux/amd64 (replace with your arch/version)
+  bin/mihomo         mihomo v1.19.35 linux/amd64 (kernel.DefaultVersion; fetch-assets.sh)
   ui/                prebuilt MetaCubeXD (gh-pages build)
   profiles/          your profile store (empty in git; profiles are never committed)
   data/              created at runtime: config.yaml, active.txt, mihomo.log, geo caches
@@ -282,7 +282,12 @@ enabled, protocols}}}`). The keyword is the text of the group's
   in and restarts the kernel. Managed kernels live in
   `<data>/kernels/`; the choice is persisted in `<data>/kernel.txt`
   and re-applied on startup. Switching back to the bundled version
-  needs no download.
+  needs no download. The version the build ships is
+  `kernel.DefaultVersion` (`v1.19.35`, shared with `fetch-assets.sh`,
+  `installer/build-setup.sh` and the root helper's `install-kernel`):
+  at startup mxserver checks the running kernel against it and, when it
+  is missing or older, installs the default — through the root helper
+  in root kernel mode — without touching a working proxy on failure.
 
 ## Install (system-wide)
 

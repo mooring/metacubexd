@@ -444,6 +444,7 @@ func run(stop <-chan struct{}) {
 		srv.applyKernelBin(kernel.RootBin, kernelver.DetectVersion(kernel.RootBin))
 		srv.bundledVersion = srv.kernelVersion
 	}
+	srv.repairDefaultKernel()
 	srv.reclaimOrphan()
 	srv.renderActive()
 	if cfg.Autostart && cfg.MihomoBin != "" && util.FileExists(srv.kernel.ConfigPath()) {

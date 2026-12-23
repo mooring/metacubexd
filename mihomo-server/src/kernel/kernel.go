@@ -453,6 +453,12 @@ func (k *Kernel) DataDir() string {
 	return k.dataDir
 }
 
+// DefaultVersion is the mihomo kernel version the build ships and the
+// root helper installs: fetch-assets.sh, installer/build-setup.sh and
+// `mxserver-kernel-helper.sh install-kernel` all default to it, so a
+// root-mode kernel that reports something else is a stale install.
+const DefaultVersion = "v1.19.35"
+
 // The fixed install paths root kernel mode is pinned to: the
 // privileged helper only ever runs this binary with this data dir,
 // and the sudoers grant names exactly these paths.

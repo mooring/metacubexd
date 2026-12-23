@@ -39,7 +39,7 @@
     },
     "packages/ui": {
       "name": "@metacubexd/ui",
-      "version": "1.281.0",
+      "version": "1.281.1",
       "dependencies": {
         "@floating-ui/vue": "catalog:",
         "@metacubexd/config-editor": "workspace:*",

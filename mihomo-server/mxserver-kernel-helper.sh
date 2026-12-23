@@ -35,7 +35,7 @@ LOG=$DATA_DIR/mihomo.log
 PIDFILE=/var/run/mxserver-kernel.pid
 
 usage() {
-	echo "usage: mxserver-kernel-helper start|stop|status|install-kernel VERSION|rollback-kernel" >&2
+	echo "usage: mxserver-kernel-helper start|stop|status|install-kernel [VERSION]|rollback-kernel" >&2
 	exit 64
 }
 
@@ -130,10 +130,15 @@ do_status() {
 	return 3
 }
 
+# Default kernel version the build ships; must match kernel.DefaultVersion
+# in src/kernel/kernel.go (mxserver asks for that version by name, so the
+# two only agree if they are kept in step).
+DEFAULT_MIHOMO_VERSION=v1.19.35
+
 # do_install_kernel VERSION — replace $MIHOMO with the official
 # release binary for VERSION (see security contract above).
 do_install_kernel() {
-	version=$1
+	version=${1:-$DEFAULT_MIHOMO_VERSION}
 	case $version in
 	v[0-9]*.[0-9]*.[0-9]*) ;;
 	*) echo "mxserver-kernel-helper: invalid version $version" >&2; return 64 ;;
@@ -228,7 +233,7 @@ case ${1:-} in
 start) [ $# -eq 1 ] || usage; do_start ;;
 stop) [ $# -eq 1 ] || usage; do_stop ;;
 status) [ $# -eq 1 ] || usage; do_status ;;
-install-kernel) [ $# -eq 2 ] || usage; do_install_kernel "$2" ;;
+install-kernel) [ $# -le 2 ] || usage; do_install_kernel "${2:-$DEFAULT_MIHOMO_VERSION}" ;;
 rollback-kernel) [ $# -eq 1 ] || usage; do_rollback_kernel ;;
 *) usage ;;
 esac

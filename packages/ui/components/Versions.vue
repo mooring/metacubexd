@@ -22,6 +22,7 @@ import { useControlApi } from '~/composables/useControlApi'
 import { useControlInfo } from '~/composables/useControlInfo'
 import { useVersionQuery } from '~/composables/useQueries'
 import { controlErrorMessage } from '~/utils/controlError'
+import { updateDashboardServiceWorker } from '~/utils/dashboardUpdate'
 import {
   effectiveFrontendUpdateAvailable,
   effectiveUpdateAvailable,
@@ -348,6 +349,10 @@ async function handleFrontendUpgrade() {
     agentUpgradingUI.value = true
     try {
       await useControlApi().updateUI()
+      // Same cache activation upstream does after the kernel's
+      // upgrade/ui (useApi.upgradeUIAPI): without it the reload can
+      // be served the old dashboard from the service worker cache.
+      await updateDashboardServiceWorker()
       window.location.reload()
     } catch (err) {
       console.error('Agent UI update failed:', err)

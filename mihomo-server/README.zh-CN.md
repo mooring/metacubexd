@@ -246,6 +246,26 @@ enabled, protocols}}}`）。keyword 是代理页该组查找框文本
 
 ## 安装（系统级）
 
+### Homebrew（macOS，tap 安装）
+
+```sh
+brew tap mooring/tap
+brew install mxserver
+brew services start mxserver
+```
+
+tap 里的 formula 会按你的架构（arm64/amd64）安装发布版二进制 +
+仪表盘 UI，并把 mxserver 注册为 launchd 服务。升级用
+`brew upgrade mxserver`，状态数据和 `mxserver.env` 在升级时保留。
+仪表盘：<http://127.0.0.1:8081>（用 env 文件里的 `CONTROL_TOKEN`
+登录，内核密钥是同一文件里的 `CLASH_SECRET`）。
+
+Windows/Linux/macOS（amd64 + arm64）的预编译包和 Windows
+`setup.exe` 在 [GitHub Releases](https://github.com/mooring/metacubexd/releases)
+页面（`mxserver-v*`）。
+
+### 从源码安装
+
 在仓库根目录，Linux 以 root 运行——macOS 以登录用户运行
 （目标只对需要的步骤 sudo）：
 

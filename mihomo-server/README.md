@@ -287,6 +287,28 @@ enabled, protocols}}}`). The keyword is the text of the group's
 
 ## Install (system-wide)
 
+### Homebrew (macOS, via tap)
+
+```sh
+brew tap mooring/tap
+brew install mxserver
+brew services start mxserver
+```
+
+The tap formula installs the release binary + dashboard UI for
+your architecture (arm64/amd64) and registers mxserver as a
+launchd service. Upgrade with `brew upgrade mxserver`; state and
+`mxserver.env` are preserved across upgrades. Dashboard:
+<http://127.0.0.1:8081> (log in with the `CONTROL_TOKEN` from the
+env file; the kernel secret is `CLASH_SECRET` in the same file).
+
+Prebuilt archives for Windows/Linux/macOS (amd64 + arm64) and the
+Windows `setup.exe` are on the
+[GitHub Releases](https://github.com/mooring/metacubexd/releases)
+page (`mxserver-v*`).
+
+### From source
+
 From the repo root, as root on Linux — on macOS as your login
 user (the target sudo's only the steps that need it):
 

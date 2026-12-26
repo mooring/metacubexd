@@ -32,7 +32,25 @@ const formData = reactive({
 
 const effectiveURL = computed(() => {
   if (!formData.serverSide) return formData.url
-  const origin = (formData.url || currentOrigin.value).replace(/\/+$/, '')
+  // Endpoint URL must be the mxserver address. If it still holds a
+  // direct kernel address (127.0.0.1:9090), fall back to the origin
+  // that served this dashboard — that IS the mxserver.
+  let origin = (formData.url || '').replace(/\/+$/, '')
+  try {
+    const u = new URL(origin)
+    const cur = new URL(currentOrigin.value)
+    if (
+      u.origin !== currentOrigin.value &&
+      (u.hostname === '127.0.0.1' ||
+        u.hostname === 'localhost' ||
+        u.hostname === cur.hostname ||
+        u.port === '9090')
+    ) {
+      origin = currentOrigin.value
+    }
+  } catch {
+    origin = currentOrigin.value
+  }
   return `${origin}/api/kernel/@${formData.serverSideAddr.trim()}`
 })
 

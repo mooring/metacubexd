@@ -81,7 +81,7 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 	@test -n "$(DESTDIR)" || [ "$(UNAME_S)" = "Darwin" ] || [ "$$(id -u)" = "0" ] || { echo "install-server: needs root — run: sudo make install-server (or stage with DESTDIR=<dir>)"; exit 1; }
 	@test -x $(SERVER_DIR)/bin/mihomo && $(SERVER_DIR)/bin/mihomo -v >/dev/null 2>&1 || $(MAKE) assets
 	@if command -v $(BUN) >/dev/null 2>&1 && [ -d node_modules ]; then $(MAKE) ui; \
-	elif [ -d $(SERVER_DIR)/ui ]; then echo "ui: bun/deps not ready, keeping existing $(SERVER_DIR)/ui"; \
+	elif [ -f $(SERVER_DIR)/ui/ui-version.txt ]; then echo "ui: bun/deps not ready, keeping existing fork UI"; \
 	else echo "ui: bun/deps not ready, fetching prebuilt UI"; $(MAKE) assets; fi
 	@if [ -z "$(DESTDIR)" ] && [ "$(UNAME_S)" = "Darwin" ]; then \
 		if launchctl print gui/$(TARGET_UID)/com.metacubexd.mxserver >/dev/null 2>&1; then \

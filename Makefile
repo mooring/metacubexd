@@ -80,7 +80,9 @@ SUDO        != if [ "$(UNAME_S)" = "Darwin" ] && [ "$$(id -u)" -ne 0 ]; then ech
 install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bin, UI + geodata + state to $(STATE_DIR), init service)
 	@test -n "$(DESTDIR)" || [ "$(UNAME_S)" = "Darwin" ] || [ "$$(id -u)" = "0" ] || { echo "install-server: needs root — run: sudo make install-server (or stage with DESTDIR=<dir>)"; exit 1; }
 	@test -x $(SERVER_DIR)/bin/mihomo && $(SERVER_DIR)/bin/mihomo -v >/dev/null 2>&1 || $(MAKE) assets
-	$(MAKE) ui
+	@if command -v $(BUN) >/dev/null 2>&1; then $(MAKE) ui; \
+	elif [ -d $(SERVER_DIR)/ui ]; then echo "ui: bun not found, keeping existing $(SERVER_DIR)/ui"; \
+	else echo "ui: bun not found, fetching prebuilt UI"; $(MAKE) assets; fi
 	@if [ -z "$(DESTDIR)" ] && [ "$(UNAME_S)" = "Darwin" ]; then \
 		if launchctl print gui/$(TARGET_UID)/com.metacubexd.mxserver >/dev/null 2>&1; then \
 			launchctl bootout gui/$(TARGET_UID)/com.metacubexd.mxserver || exit $$?; \

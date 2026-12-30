@@ -1,7 +1,8 @@
 #!/bin/sh
 # Downloads the runtime assets that are not kept in git:
 #   bin/mihomo  - mihomo release binary for this platform (via uname)
-#   ui/         - MetaCubeXD prebuilt UI (gh-pages build)
+#   ui/         - fork UI bundle (mooring/metacubexd ui-v* release;
+#                 upstream gh-pages UI lacks mxserver login/pages)
 # Direct GitHub first, then public mirrors — direct github.com is
 # unreachable from some networks. Downloads land in temp files and
 # are verified before replacing anything, so a failed fetch never
@@ -55,8 +56,9 @@ if [ "$verified" -ne 1 ]; then
 fi
 mv -f bin/mihomo.tmp bin/mihomo
 
-fetch 'https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip' /tmp/metacubexd-ui.zip
-rm -rf ui /tmp/mxd-ui && mkdir ui
-python3 -c "import zipfile; zipfile.ZipFile('/tmp/metacubexd-ui.zip').extractall('/tmp/mxd-ui')"
-cp -r /tmp/mxd-ui/metacubexd-gh-pages/. ui/
+UI_VERSION=${UI_VERSION:-$(sed -n 's/.*"version": "\([0-9.]*\)".*/\1/p' ../packages/ui/package.json | head -1)}
+fetch "https://github.com/mooring/metacubexd/releases/download/ui-v${UI_VERSION}/ui.zip" /tmp/metacubexd-ui.zip
+rm -rf ui && mkdir ui
+python3 -c "import zipfile; zipfile.ZipFile('/tmp/metacubexd-ui.zip').extractall('ui')"
+echo "$UI_VERSION" > ui/ui-version.txt
 echo "assets ready: bin/mihomo (${OS}/${ARCH} ${MIHOMO_VERSION}), ui/"

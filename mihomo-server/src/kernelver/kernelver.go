@@ -106,7 +106,7 @@ type Baseline struct {
 // have one plain asset each; x86_64 picks the newest variant the host can
 // run, from `-compatible` (v1) up to the plain v3 build.
 func assetFor(goos, goarch, version, level string) string {
-	if goos != "linux" && goos != "darwin" {
+	if goos != "linux" && goos != "darwin" && goos != "freebsd" {
 		return fmt.Sprintf("mihomo-%s-%s-%s.gz", goos, goarch, version)
 	}
 	if goarch != "amd64" {
@@ -149,6 +149,8 @@ func detectHostBaseline() string {
 		return linuxCpuBaseline()
 	case "darwin":
 		return darwinCpuBaseline()
+	case "freebsd":
+		return freebsdCpuBaseline()
 	}
 	return "v3"
 }
@@ -189,6 +191,21 @@ func darwinCpuBaseline() string {
 		return "v2"
 	}
 	return "v3"
+}
+
+// freebsdCpuBaseline reads CPU feature flags from sysctl
+// machdep.cpu_feature / cpu_feature2 (AVX2 lives in feature2's
+// leaf-7 set on newer kernels; older ones expose only feature).
+func freebsdCpuBaseline() string {
+	out, err := exec.Command("sysctl", "-n", "machdep.cpu_feature", "machdep.cpu_feature2").Output()
+	if err != nil {
+		return "v3"
+	}
+	flags := strings.ToLower(string(out))
+	if strings.Contains(flags, "avx2") && strings.Contains(flags, "fma") {
+		return "v3"
+	}
+	return "v1"
 }
 
 // LevelsBelow orders the x86 microarchitecture levels, lowest first.

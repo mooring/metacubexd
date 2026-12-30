@@ -10,11 +10,12 @@ set -e
 cd "$(dirname "$0")"
 MIHOMO_VERSION=${MIHOMO_VERSION:-v1.19.35}
 case "$(uname -s)" in
-  Darwin) OS=darwin ;;
-  *)      OS=linux ;;
+  Darwin)  OS=darwin ;;
+  FreeBSD) OS=freebsd ;;
+  *)       OS=linux ;;
 esac
 case "$(uname -m)" in
-  x86_64)        ARCH=amd64 ;;
+  x86_64|amd64)  ARCH=amd64 ;;
   arm64|aarch64) ARCH=arm64 ;;
   *)             ARCH=amd64 ;;
 esac

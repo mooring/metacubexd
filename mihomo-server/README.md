@@ -302,7 +302,7 @@ launchd service. Upgrade with `brew upgrade mxserver`; state and
 <http://127.0.0.1:8081> (log in with the `CONTROL_TOKEN` from the
 env file; the kernel secret is `CLASH_SECRET` in the same file).
 
-Prebuilt archives for Windows/Linux/macOS (amd64 + arm64) and the
+Prebuilt archives for Windows/Linux/macOS/FreeBSD (amd64 + arm64) and the
 Windows `setup.exe` are on the
 [GitHub Releases](https://github.com/mooring/metacubexd/releases)
 page (`mxserver-v*`).

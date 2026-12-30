@@ -112,7 +112,7 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 		echo "root helper: installed /Library/PrivilegedHelperTools/mxserver-kernel-helper and /etc/sudoers.d/mxserver"; \
 		echo "             (passwordless sudo for user $(TARGET_USER), exactly: mxserver-kernel-helper start|stop|status|install-kernel|rollback-kernel - nothing else)"; \
 	fi
-	@if [ "$(UNAME_S)" = "Linux" ]; then \
+	@if [ "$(UNAME_S)" = "Linux" ] || [ "$(UNAME_S)" = "FreeBSD" ]; then \
 		$(SUDO) install -m 0755 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; \
 		$(SUDO) install -d $(DESTDIR)/usr/local/libexec $(DESTDIR)/etc/sudoers.d; \
 		$(SUDO) install -o root -m 0555 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)/usr/local/libexec/mxserver-kernel-helper; \
@@ -155,14 +155,19 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 		echo "service: launchd agent installed and loaded for user $(TARGET_USER)"; \
 		echo "         restart: launchctl kickstart -k gui/$(TARGET_UID)/com.metacubexd.mxserver | stop: launchctl bootout gui/$(TARGET_UID)/com.metacubexd.mxserver"; fi; \
 	elif [ -n "$(DESTDIR)" ]; then \
-		install -d $(DESTDIR)/etc/systemd/system $(DESTDIR)/etc/init.d; \
+		install -d $(DESTDIR)/etc/systemd/system $(DESTDIR)/etc/init.d $(DESTDIR)/usr/local/etc/rc.d; \
 		install -m 0644 $(SERVER_DIR)/mxserver.service $(DESTDIR)/etc/systemd/system/mxserver.service; \
 		install -m 0755 $(SERVER_DIR)/mxserver.openrc $(DESTDIR)/etc/init.d/mxserver; \
+		install -m 0755 $(SERVER_DIR)/mxserver.rc $(DESTDIR)/usr/local/etc/rc.d/mxserver; \
 		echo "service: staged systemd + OpenRC units under $(DESTDIR)/etc (DESTDIR set, nothing enabled)"; \
 	elif [ -d /run/systemd/system ]; then \
 		install -m 0644 $(SERVER_DIR)/mxserver.service /etc/systemd/system/mxserver.service; \
 		systemctl daemon-reload || true; \
 		echo "service: systemd unit installed - enable with: systemctl enable --now mxserver"; \
+	elif [ "$(UNAME_S)" = "FreeBSD" ]; then \
+		install -d /usr/local/etc/rc.d; \
+		install -m 0755 $(SERVER_DIR)/mxserver.rc /usr/local/etc/rc.d/mxserver; \
+		echo "service: rc.d script installed - enable with: sysrc mxserver_enable=YES && service mxserver start"; \
 	elif [ -x /sbin/openrc-run ]; then \
 		install -m 0755 $(SERVER_DIR)/mxserver.openrc /etc/init.d/mxserver; \
 		echo "service: OpenRC script installed - enable with: rc-update add mxserver default && rc-service mxserver start"; \

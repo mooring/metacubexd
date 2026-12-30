@@ -51,7 +51,7 @@ jobs:
             exit 1
           fi
           mkdir -p dist
-          for os in windows linux darwin; do
+          for os in windows linux darwin freebsd; do
             for arch in amd64 arm64; do
               name="mxserver-v${version}-${os}-${arch}"
               stage="dist/${name}"
@@ -64,7 +64,7 @@ jobs:
               cp -r packages/ui/.output/public "$stage/ui"
               cp mihomo-server/README.md mihomo-server/README.zh-CN.md "$stage/"
               cp mihomo-server/mxserver-kernel-helper.sh "$stage/" || true
-              cp mihomo-server/mxserver.service mihomo-server/mxserver.openrc mihomo-server/mxserver.plist "$stage/" || true
+              cp mihomo-server/mxserver.service mihomo-server/mxserver.openrc mihomo-server/mxserver.plist mihomo-server/mxserver.rc "$stage/" || true
               if [ "$os" = "windows" ]; then
                 (cd dist && zip -qr "${name}.zip" "$name")
               else

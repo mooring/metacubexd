@@ -260,7 +260,7 @@ tap 里的 formula 会按你的架构（arm64/amd64）安装发布版二进制 +
 仪表盘：<http://127.0.0.1:8081>（用 env 文件里的 `CONTROL_TOKEN`
 登录，内核密钥是同一文件里的 `CLASH_SECRET`）。
 
-Windows/Linux/macOS（amd64 + arm64）的预编译包和 Windows
+Windows/Linux/macOS/FreeBSD（amd64 + arm64）的预编译包和 Windows
 `setup.exe` 在 [GitHub Releases](https://github.com/mooring/metacubexd/releases)
 页面（`mxserver-v*`）。
 

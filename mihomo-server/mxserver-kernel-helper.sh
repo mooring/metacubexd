@@ -109,7 +109,7 @@ do_stop() {
 	# (cache.db, the log). Hand them back to the dir's owner so a
 	# later user-mode kernel can still write them. (stat's spelling
 	# differs between macOS and Linux.)
-	if [ "$(uname -s)" = "Darwin" ]; then
+	if [ "$(uname -s)" = "Darwin" ] || [ "$(uname -s)" = "FreeBSD" ]; then
 		owner=$(stat -f %Su "$DATA_DIR" 2>/dev/null)
 	else
 		owner=$(stat -c %U "$DATA_DIR" 2>/dev/null)
@@ -151,6 +151,7 @@ do_install_kernel() {
 	case $(uname -s) in
 	Darwin) os=darwin ;;
 	Linux) os=linux ;;
+	FreeBSD) os=freebsd ;;
 	*) echo "mxserver-kernel-helper: unsupported OS" >&2; return 1 ;;
 	esac
 	case $(uname -m) in
@@ -174,6 +175,8 @@ do_install_kernel() {
 		if [ "$os" = linux ] && ! grep -qw avx2 /proc/cpuinfo 2>/dev/null; then
 			assets="mihomo-$os-amd64-compatible-$version.gz"
 		elif [ "$os" = darwin ] && ! sysctl -n machdep.cpu.leaf7_features 2>/dev/null | grep -qiw AVX2; then
+			assets="mihomo-$os-amd64-compatible-$version.gz"
+		elif [ "$os" = freebsd ] && ! sysctl -n machdep.cpu_feature machdep.cpu_feature2 2>/dev/null | grep -qiw AVX2; then
 			assets="mihomo-$os-amd64-compatible-$version.gz"
 		fi
 	fi

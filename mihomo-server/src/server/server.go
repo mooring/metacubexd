@@ -100,7 +100,7 @@ func (s *Server) kernelState() kernelState {
 }
 
 // serverVersion is reported to the dashboard in /api/control/info.
-const serverVersion = "1.1.0"
+const serverVersion = "1.2.0"
 
 var controlFeatures = []string{"profiles", "logs-sse", "kernel-control", "kernel-version", "kernel-proxy", "geo-assets", "geosite-search", "runtime-config", "tun", "config-sections", "config-overrides", "extend", "profile-extend", "autoswitch", "ui-update"}
 

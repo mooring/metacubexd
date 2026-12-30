@@ -44,7 +44,7 @@ type Service struct {
 // as root and the mode is simply unnecessary; it stays available so
 // user-level installs behave the same on both platforms.)
 func Supported() bool {
-	return runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+	return runtime.GOOS == "darwin" || runtime.GOOS == "linux" || runtime.GOOS == "freebsd"
 }
 
 // rootHelperPath is the ONE path the sudoers grant pins — the

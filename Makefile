@@ -75,6 +75,7 @@ TARGET_UID  != id -u $(TARGET_USER)
 TARGET_HOME != eval echo ~$(TARGET_USER)
 AGENT_DIR   := $(TARGET_HOME)/Library/LaunchAgents
 GRANT_USER  := $(TARGET_USER)
+SUDOERS_DIR != if [ "$(UNAME_S)" = "FreeBSD" ]; then echo /usr/local/etc/sudoers.d; else echo /etc/sudoers.d; fi
 SUDO        != if [ "$(UNAME_S)" = "Darwin" ] && [ "$$(id -u)" -ne 0 ]; then echo sudo; fi
 
 install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bin, UI + geodata + state to $(STATE_DIR), init service)
@@ -108,14 +109,14 @@ install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bi
 	fi
 	@if [ "$(UNAME_S)" = "Linux" ] || [ "$(UNAME_S)" = "FreeBSD" ]; then \
 		$(SUDO) install -m 0755 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; \
-		$(SUDO) install -d $(DESTDIR)/usr/local/libexec $(DESTDIR)/etc/sudoers.d; \
+		$(SUDO) install -d $(DESTDIR)/usr/local/libexec $(DESTDIR)$(SUDOERS_DIR); \
 		$(SUDO) install -o root -m 0555 $(SERVER_DIR)/mxserver-kernel-helper.sh $(DESTDIR)/usr/local/libexec/mxserver-kernel-helper; \
 		sudoers_tmp=$$(mktemp); \
 		printf '%s\n' "$(GRANT_USER) ALL=(root) NOPASSWD: /usr/local/libexec/mxserver-kernel-helper start, /usr/local/libexec/mxserver-kernel-helper stop, /usr/local/libexec/mxserver-kernel-helper status, /usr/local/libexec/mxserver-kernel-helper install-kernel v*, /usr/local/libexec/mxserver-kernel-helper rollback-kernel" > $$sudoers_tmp; \
 		if command -v visudo >/dev/null 2>&1; then visudo -cf $$sudoers_tmp >/dev/null || { rm -f $$sudoers_tmp; echo "install-server: the sudoers spec failed the visudo check - not installed"; exit 1; }; fi; \
-		$(SUDO) install -o root -m 0440 $$sudoers_tmp $(DESTDIR)/etc/sudoers.d/mxserver; \
+		$(SUDO) install -o root -m 0440 $$sudoers_tmp $(DESTDIR)$(SUDOERS_DIR)/mxserver; \
 		rm -f $$sudoers_tmp; \
-		echo "root helper: installed /usr/local/libexec/mxserver-kernel-helper and /etc/sudoers.d/mxserver"; \
+		echo "root helper: installed /usr/local/libexec/mxserver-kernel-helper and $(SUDOERS_DIR)/mxserver"; \
 		echo "             (passwordless sudo for user $(GRANT_USER), exactly: mxserver-kernel-helper start|stop|status|install-kernel|rollback-kernel - nothing else; for user-level --user services)"; \
 	fi
 	rm -rf $(DESTDIR)$(STATE_DIR)/ui
@@ -176,8 +177,8 @@ uninstall-server: ## Remove the system install (binaries, UI, service; keeps $(S
 	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl disable --now mxserver 2>/dev/null || true; fi
 	@if [ -z "$(DESTDIR)" ] && [ -x /sbin/openrc-run ]; then rc-service mxserver stop 2>/dev/null || true; rc-update del mxserver default 2>/dev/null || true; fi
 	$(SUDO) rm -f $(DESTDIR)$(PREFIX)/bin/mxserver $(DESTDIR)$(PREFIX)/bin/mihomo
-	@if [ "$(UNAME_S)" = "Darwin" ]; then $(SUDO) rm -f $(DESTDIR)/Library/PrivilegedHelperTools/mxserver-kernel-helper $(DESTDIR)/etc/sudoers.d/mxserver $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; fi
-	@if [ "$(UNAME_S)" = "Linux" ]; then $(SUDO) rm -f $(DESTDIR)/usr/local/libexec/mxserver-kernel-helper $(DESTDIR)/etc/sudoers.d/mxserver $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; fi
+	@if [ "$(UNAME_S)" = "Darwin" ]; then $(SUDO) rm -f $(DESTDIR)/Library/PrivilegedHelperTools/mxserver-kernel-helper $(DESTDIR)$(SUDOERS_DIR)/mxserver $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; fi
+	@if [ "$(UNAME_S)" = "Linux" ] || [ "$(UNAME_S)" = "FreeBSD" ]; then $(SUDO) rm -f $(DESTDIR)/usr/local/libexec/mxserver-kernel-helper $(DESTDIR)$(SUDOERS_DIR)/mxserver $(DESTDIR)$(PREFIX)/bin/mxserver-kernel-helper; fi
 	rm -rf $(DESTDIR)$(STATE_DIR)/ui
 	rm -f $(DESTDIR)/etc/systemd/system/mxserver.service $(DESTDIR)/etc/init.d/mxserver $(DESTDIR)$(AGENT_DIR)/com.metacubexd.mxserver.plist
 	@if [ -z "$(DESTDIR)" ] && [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi

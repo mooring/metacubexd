@@ -131,7 +131,7 @@ func (s *Server) handleGetRootKernel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSetRootKernel(w http.ResponseWriter, r *http.Request) {
 	if !rootkernel.Supported() {
-		util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("root kernel mode is only available on macOS and Linux"))
+		util.WriteErr(w, http.StatusBadRequest, fmt.Errorf("root kernel mode is only available on macOS, Linux and FreeBSD"))
 		return
 	}
 	var req struct {
@@ -142,6 +142,11 @@ func (s *Server) handleSetRootKernel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	running, _ := s.kernel.Status()
+	if rootkernel.AlreadyRoot() {
+		// mxserver runs as root; kernel already root, helper unneeded.
+		util.WriteJSON(w, http.StatusOK, s.rk.Status())
+		return
+	}
 	if req.Enabled {
 		if s.kernel.HelperPath() != "" {
 			util.WriteJSON(w, http.StatusOK, s.rk.Status())

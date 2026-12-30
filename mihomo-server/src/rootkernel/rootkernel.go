@@ -56,6 +56,19 @@ func HelperPath() string {
 	return "/usr/local/libexec/mxserver-kernel-helper"
 }
 
+// SudoersPath: FreeBSD's sudo package reads /usr/local/etc/sudoers.d,
+// everyone else /etc/sudoers.d.
+func SudoersPath() string {
+	if runtime.GOOS == "freebsd" {
+		return "/usr/local/etc/sudoers.d/mxserver"
+	}
+	return SudoersPath()
+}
+
+// AlreadyRoot: mxserver itself runs as root (system service), so the
+// kernel already runs as root and the sudo helper is unnecessary.
+func AlreadyRoot() bool { return alreadyRoot() }
+
 func (svc *Service) SettingPath() string {
 	return filepath.Join(svc.DataDir, "kernel-root.txt")
 }
@@ -133,9 +146,9 @@ func (svc *Service) InstallCommands() string {
 	}
 	return strings.Join([]string{
 		install,
-		"printf '%s\\n' '" + svc.Rule() + "' | sudo tee " + kernel.RootSudoersPath + " >/dev/null",
-		"sudo chmod 0440 " + kernel.RootSudoersPath,
-		"sudo visudo -cf " + kernel.RootSudoersPath,
+		"printf '%s\\n' '" + svc.Rule() + "' | sudo tee " + SudoersPath() + " >/dev/null",
+		"sudo chmod 0440 " + SudoersPath(),
+		"sudo visudo -cf " + SudoersPath(),
 	}, "\n")
 }
 
@@ -191,7 +204,7 @@ func (svc *Service) Status() map[string]any {
 		"enabled":     svc.Kernel.HelperPath() != "",
 		"installed":   false,
 		"helperPath":  HelperPath(),
-		"sudoersPath": kernel.RootSudoersPath,
+		"sudoersPath": SudoersPath(),
 		"sudoers":     "",
 		"commands":    "",
 		"paths":       svc.Paths(),
@@ -200,6 +213,12 @@ func (svc *Service) Status() map[string]any {
 	if supported {
 		fileOK := svc.HelperFileOK()
 		grant := fileOK && svc.HelperGrantWorks()
+		if AlreadyRoot() {
+			// Kernel already runs as root; no sudo grant needed.
+			grant = true
+			st["alreadyRoot"] = true
+			st["enabled"] = true
+		}
 		st["installed"] = fileOK && grant
 		st["sudoers"] = svc.Rule()
 		st["commands"] = svc.InstallCommands()
@@ -209,8 +228,8 @@ func (svc *Service) Status() map[string]any {
 			"layout":       svc.Kernel.Bin() == kernel.RootBin && svc.DataDir == kernel.RootDataDir,
 			"helperFile":   fileOK,
 			"grant":        grant,
-			"enabled":      svc.Kernel.HelperPath() != "",
-			"kernelRoot":   svc.Kernel.HelperPath() != "" && running,
+			"enabled":      svc.Kernel.HelperPath() != "" || AlreadyRoot(),
+			"kernelRoot":   (svc.Kernel.HelperPath() != "" || AlreadyRoot()) && running,
 			"helperKernel": svc.HelperPID() > 0,
 		}
 	}

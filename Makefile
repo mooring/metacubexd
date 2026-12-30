@@ -17,7 +17,7 @@ SERVER_DIR := mihomo-server
 .PHONY: help check-node install dev build ui assets server run test check clean distclean install-server uninstall-server
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' Makefile | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
 # ---------------------------------------------------------------- dashboard
 
@@ -67,23 +67,15 @@ run: server ## Build and run the Go server (fetches missing assets first)
 PREFIX    ?= /usr/local
 STATE_DIR ?= /var/lib/mihomo-server
 DESTDIR   ?=
-UNAME_S   := $(shell uname -s)
-
-# macOS: the install runs as the login user. sudo is used only for
-# the /usr/local/bin binaries and for creating the state dir, which
-# is then chowned to the login user; the service is a per-user
-# LaunchAgent (gui domain), not a root LaunchDaemon.
-ifeq ($(UNAME_S),Darwin)
-TARGET_USER := $(if $(SUDO_USER),$(SUDO_USER),$(shell id -un))
-TARGET_UID  := $(shell id -u $(TARGET_USER))
-TARGET_HOME := $(shell eval echo ~$(TARGET_USER))
-SUDO        := $(shell if [ $$(id -u) -eq 0 ]; then :; else echo sudo; fi)
+# BSD make (FreeBSD base `make`) and GNU make both parse this:
+# shell assignments via !=, no ifeq/$(shell)/$(if) anywhere.
+UNAME_S     != uname -s
+TARGET_USER != echo "$${SUDO_USER:-$$(id -un)}"
+TARGET_UID  != id -u $(TARGET_USER)
+TARGET_HOME != eval echo ~$(TARGET_USER)
 AGENT_DIR   := $(TARGET_HOME)/Library/LaunchAgents
-else
-SUDO        :=
-AGENT_DIR   :=
-GRANT_USER  := $(if $(SUDO_USER),$(SUDO_USER),$(shell id -un))
-endif
+GRANT_USER  := $(TARGET_USER)
+SUDO        != if [ "$(UNAME_S)" = "Darwin" ] && [ "$$(id -u)" -ne 0 ]; then echo sudo; fi
 
 install-server: server ## Install mxserver system-wide (binaries to $(PREFIX)/bin, UI + geodata + state to $(STATE_DIR), init service)
 	@test -n "$(DESTDIR)" || [ "$(UNAME_S)" = "Darwin" ] || [ "$$(id -u)" = "0" ] || { echo "install-server: needs root — run: sudo make install-server (or stage with DESTDIR=<dir>)"; exit 1; }

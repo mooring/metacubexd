@@ -19,7 +19,7 @@ rcvar="mxserver_enable"
 : ${mxserver_envfile:="/var/lib/mihomo-server/mxserver.env"}
 
 command="/usr/sbin/daemon"
-command_args="-f -p /var/run/mxserver.pid -o /var/lib/mihomo-server/data/mxserver.log /usr/local/bin/mxserver -mihomo /usr/local/bin/mihomo -data /var/lib/mihomo-server/data -profiles /var/lib/mihomo-server/profiles -ui /var/lib/mihomo-server/ui -env ${mxserver_envfile}"
+command_args="-f -P /var/run/mxserver.pid -o /var/lib/mihomo-server/data/mxserver.log /usr/local/bin/mxserver -mihomo /usr/local/bin/mihomo -data /var/lib/mihomo-server/data -profiles /var/lib/mihomo-server/profiles -ui /var/lib/mihomo-server/ui -env ${mxserver_envfile}"
 pidfile="/var/run/mxserver.pid"
 
 start_precmd="mxserver_precmd"
